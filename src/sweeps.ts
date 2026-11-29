@@ -1,4 +1,5 @@
 import { releaseUnswept } from './release.js';
+import { pollOne } from './poll.js';
 import { transferFrom, getAction, waitForAction, usdc, sol, treasuryOnchainAddress } from './privy.js';
 import {
   Connection,
@@ -290,6 +291,10 @@ export async function runSweep(opts: { dryRun: boolean; limit: number }) {
   for (const r of rows) {
     await pool.query('update users set last_swept_at = now() where id = $1', [r.id]).catch(() => {});
     try {
+      /* Book the deposit before the coins move. The sweeper reads on-chain
+         balances only and runs every 3 minutes, so it can otherwise outrun the
+         poller and collect funds with no deposit row left behind to release. */
+      await pollOne(r.id).catch(() => {});
       const batch = await sweepAddress(
         r.deposit_address, r.privy_wallet_id, destination, c, opts.dryRun, reserveExtra,
       );
