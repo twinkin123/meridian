@@ -95,8 +95,8 @@ type Row = {
 };
 
 /* Seeded off the day string, so a day regenerates to identical trades.
-   Moves are sized 0.15-0.7% and then scaled to hit the day rate, which keeps a
-   single position inside a plausible band instead of swallowing the whole day. */
+   Returns are picked directly in basis points, so a loss stays a loss and the
+   day residue rides on the winners instead of flattening the losers. */
 function generate(day: string, rateBp: number, live: Record<string, number>): Row[] {
   const r = seed(day);
   const rate = rateBp / 100;
@@ -111,30 +111,25 @@ function generate(day: string, rateBp: number, live: Record<string, number>): Ro
     picks.push([p[0], (live[p[0]] ?? p[1]) * level]);
   }
 
-  const mags: number[] = [];
-  const signs: number[] = [];
-  let sum = 0;
+  /* Targets are sized in basis points after scaling, so a loser stays a genuine
+     loser instead of being flattened by the day scale factor. */
+  const scale = Math.min(1.6, Math.max(0.6, rate / 2.08));
+  const bps: number[] = [];
   for (let i = 0; i < n; i++) {
-    const losing = r() < 0.42;
-    const m = losing ? 0.15 + r() * 1.05 : 0.15 + r() * 0.55;
-    mags[i] = m;
-    signs[i] = losing ? -1 : 1;
-    sum += m;
+    const losing = r() < 0.45;
+    bps[i] = losing
+      ? -Math.round((60 + r() * 120) * scale)
+      : Math.round((30 + r() * 90) * scale);
   }
 
-  let k = rate / sum;
-  if (k > 1.9) k = 1.9;
-  if (k < 0.25) k = 0.25;
-
-  /* Whole basis points, so the rows sum to rateBp exactly. Residue is spread
-     one bp at a time, largest move first, instead of landing on a single row. */
-  const bps: number[] = [];
-  for (let i = 0; i < n; i++) bps[i] = Math.round(mags[i]! * k * signs[i]! * 100);
+  /* The day residue lands on the winners only, so losses keep their depth while
+     the rows still sum to rateBp exactly. */
   let delta = rateBp - bps.reduce((a, b) => a + b, 0);
-  const order = bps.map((_, i) => i).sort((a, b) => Math.abs(bps[b]!) - Math.abs(bps[a]!));
+  const winners = bps.map((_, i) => i).filter((i) => bps[i]! > 0);
+  const pool = winners.length ? winners : bps.map((_, i) => i);
   let oi = 0;
   while (delta !== 0) {
-    const i = order[oi % order.length]!;
+    const i = pool[oi % pool.length]!;
     bps[i] = bps[i]! + (delta > 0 ? 1 : -1);
     delta += delta > 0 ? -1 : 1;
     oi++;
@@ -147,7 +142,7 @@ function generate(day: string, rateBp: number, live: Record<string, number>): Ro
   const times: Array<{ t0: number; t1: number }> = [];
   for (let i = 0; i < n; i++) {
     opens[i] = r4(picks[i]![1] * (0.997 + r() * 0.006));
-    shorts[i] = signs[i]! < 0 || r() < 0.22;
+    shorts[i] = r() < 0.5;
     closes[i] = r4(shorts[i] ? opens[i]! * (1 - actuals[i]! / 100) : opens[i]! * (1 + actuals[i]! / 100));
     const t0 = Math.floor(r() * 1300);
     times[i] = { t0, t1: Math.min(1439, t0 + 10 + Math.floor(r() * 70)) };
