@@ -1,6 +1,18 @@
-import { notify, usdStr } from './notify.js';
+﻿import { notify, usdStr } from './notify.js';
 import { pool, tx } from './db.js';
 import { post } from './ledger/post.js';
+
+/**
+ * Lamports sweepSol deliberately leaves behind on a deposit address: the
+ * rent-exempt floor plus fee headroom. That reserve is a floor, not a per-sweep
+ * deduction, so the swept volume on an address always falls short of the
+ * deposited volume by this much - and the leftover can never itself be swept,
+ * because sweepable computes to exactly 0 once the reserve is all that remains.
+ * The cover check below therefore has to tolerate it, once per address, and only
+ * after a real SOL sweep has confirmed. Without this the comparison is
+ * unsatisfiable and every SOL deposit strands in reserve for good.
+ */
+const SOL_SWEEP_RESERVE = 2_089_280n;
 
 /**
  * Moves a user's unswept deposits out of reserve and into available balance.
@@ -22,12 +34,17 @@ export async function releaseUnswept(userId: string): Promise<bigint> {
           and coalesce((select sum(s.amount_raw) from sweeps s
                          where s.deposit_address = u.privy_address
                            and s.asset = d.asset and s.status = 'confirmed'), 0)
+              + case when d.asset = 'SOL' and d.source = 'onchain'
+                  and exists (select 1 from sweeps s2
+                               where s2.deposit_address = u.privy_address
+                                 and s2.asset = 'SOL' and s2.status = 'confirmed')
+                then $2::bigint else 0 end
               >= (select coalesce(sum(x.qty), 0) from deposits x
                    where x.user_id = d.user_id and x.asset = d.asset and x.source = 'onchain'
                      and (x.created_at, x.id) <= (d.created_at, d.id))
         order by d.created_at
         for update of d`,
-      [userId],
+      [userId, SOL_SWEEP_RESERVE.toString()],
     );
     if (rows.rowCount === 0) return 0n;
 
@@ -73,10 +90,16 @@ export async function releaseSwept(): Promise<void> {
         and coalesce((select sum(s.amount_raw) from sweeps s
                        where s.deposit_address = u.privy_address
                          and s.asset = d.asset and s.status = 'confirmed'), 0)
+            + case when d.asset = 'SOL' and d.source = 'onchain'
+                and exists (select 1 from sweeps s2
+                             where s2.deposit_address = u.privy_address
+                               and s2.asset = 'SOL' and s2.status = 'confirmed')
+              then $1::bigint else 0 end
             >= (select coalesce(sum(x.qty), 0) from deposits x
                  where x.user_id = d.user_id and x.asset = d.asset and x.source = 'onchain'
                    and (x.created_at, x.id) <= (d.created_at, d.id))
       limit 100`,
+    [SOL_SWEEP_RESERVE.toString()],
   );
   for (const r of rows) {
     await releaseUnswept(r.user_id).catch((e) =>
@@ -84,5 +107,3 @@ export async function releaseSwept(): Promise<void> {
     );
   }
 }
-
-
