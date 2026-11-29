@@ -7,7 +7,8 @@ import { USDC_MINT } from './solana/match.js';
 
 // Cursor lives in the database (users.last_polled_at) so it survives deploys.
 // Ordering is nulls-first, so new addresses are covered before old ones repeat.
-const SLICE = 100;
+/* Large enough to cover the whole base in one pass now that a pass is concurrent. */
+const SLICE = Number(process.env.POLL_SLICE ?? 400);
 const PER_ADDRESS = 100;
 /** A pass older than this is presumed hung and may be overlapped. */
 const MAX_PASS_MS = 5 * 60 * 1000;
