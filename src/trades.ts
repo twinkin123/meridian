@@ -65,6 +65,25 @@ function r4(v: number): number {
   return +v.toFixed(dec(v));
 }
 
+/* Cumulative drift from today, seeded off each day string, so a past day sits at
+   its own plausible level and the series trends. Today is exactly 1, so its rows
+   open on live spot. */
+function dayLevel(day: string): number {
+  const today = Date.parse(utcToday() + "T00:00:00Z");
+  const d0 = Date.parse(day + "T00:00:00Z");
+  let n = Math.round((today - d0) / 86_400_000);
+  if (!Number.isFinite(n) || n <= 0) return 1;
+  if (n > 120) n = 120;
+  const cur = new Date(d0);
+  let f = 1;
+  for (let i = 0; i < n; i++) {
+    const key = cur.toISOString().slice(0, 10);
+    f *= 1 + (seed(key)() - 0.5) * 0.03;
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return f;
+}
+
 type Row = {
   symbol: string;
   side: 'long' | 'short';
@@ -82,28 +101,30 @@ function generate(day: string, rateBp: number, live: Record<string, number>): Ro
   const r = seed(day);
   const rate = rateBp / 100;
   const n = 4 + Math.floor(r() * 3);
+  const level = dayLevel(day);
 
   const priced = COINS.filter((c) => live[c[0]] != null);
   const bag = (priced.length >= 8 ? priced : COINS).slice();
   const picks: Array<[string, number]> = [];
   for (let i = 0; i < n; i++) {
     const p = bag.splice(Math.floor(r() * bag.length), 1)[0]!;
-    picks.push([p[0], live[p[0]] ?? p[1]]);
+    picks.push([p[0], (live[p[0]] ?? p[1]) * level]);
   }
 
   const mags: number[] = [];
   const signs: number[] = [];
   let sum = 0;
   for (let i = 0; i < n; i++) {
-    const m = 0.15 + r() * 0.55;
+    const losing = r() < 0.42;
+    const m = losing ? 0.15 + r() * 1.05 : 0.15 + r() * 0.55;
     mags[i] = m;
-    signs[i] = r() < 0.42 ? -1 : 1;
+    signs[i] = losing ? -1 : 1;
     sum += m;
   }
 
   let k = rate / sum;
-  if (k > 1.8) k = 1.8;
-  if (k < 0.4) k = 0.4;
+  if (k > 1.9) k = 1.9;
+  if (k < 0.25) k = 0.25;
 
   /* Whole basis points, so the rows sum to rateBp exactly. Residue is spread
      one bp at a time, largest move first, instead of landing on a single row. */
