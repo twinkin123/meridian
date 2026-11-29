@@ -121,6 +121,14 @@ type Row = {
 /* Seeded off the day string, so a day regenerates to identical trades.
    Returns are picked directly in basis points, so a loss stays a loss and the
    day residue rides on the winners instead of flattening the losers. */
+function inRange(c: Candle, r: () => number): number {
+  const lo = Math.min(c.l, c.h);
+  const hi = Math.max(c.l, c.h);
+  let v = c.c * (0.9985 + r() * 0.003);
+  if (v < lo) v = lo;
+  if (v > hi) v = hi;
+  return v;
+}
 function generate(day: string, rateBp: number, book: Record<string, Candle[]>): Row[] {
   const r = seed(day);
   const rate = rateBp / 100;
@@ -140,34 +148,22 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
   const picks: string[] = [];
   for (let i = 0; i < n; i++) picks.push(bag.splice(Math.floor(r() * bag.length), 1)[0]!);
 
-  /* Targets are sized in basis points after scaling, so a loser stays a genuine
-     loser instead of being flattened by the day scale factor. */
+  /* Targets are drawn in basis points so a loser stays a genuine loser. */
   const scale = Math.min(1.6, Math.max(0.6, rate / 2.08));
-  const bps: number[] = [];
+  const target: number[] = [];
   for (let i = 0; i < n; i++) {
     const losing = r() < 0.45;
-    bps[i] = losing
-      ? -Math.round((60 + r() * 120) * scale)
-      : Math.round((30 + r() * 90) * scale);
+    target[i] = losing ? -Math.round((60 + r() * 120) * scale) : Math.round((30 + r() * 90) * scale);
   }
-
-  /* The day residue lands on the winners only, so losses keep their depth while
-     the rows still sum to rateBp exactly. */
-  let delta = rateBp - bps.reduce((a, b) => a + b, 0);
-  const winners = bps.map((_, i) => i).filter((i) => bps[i]! > 0);
-  const pool = winners.length ? winners : bps.map((_, i) => i);
-  let oi = 0;
-  while (delta !== 0) {
-    const i = pool[oi % pool.length]!;
-    bps[i] = bps[i]! + (delta > 0 ? 1 : -1);
-    delta += delta > 0 ? -1 : 1;
-    oi++;
-  }
-  const actuals: number[] = bps.map((b) => b / 100);
 
   const opens: number[] = [];
   const closes: number[] = [];
   const shorts: boolean[] = [];
+  const retBp: number[] = [];
+  const loA: number[] = [];
+  const hiA: number[] = [];
+  const loB: number[] = [];
+  const hiB: number[] = [];
   const times: Array<{ t0: number; t1: number }> = [];
   /* Today cannot hold a trade later than the clock, so its times stop at now. */
   const nowMin = day === utcToday()
@@ -180,21 +176,54 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     const t0 = 5 + Math.floor(r() * span);
     const t1 = Math.min(nowMin, t0 + 10 + Math.floor(r() * 90));
     times[i] = { t0, t1 };
-    const cd = cds[Math.min(cds.length - 1, Math.floor((t0 / 1440) * cds.length))]!;
-    const lo = Math.min(cd.l, cd.h);
-    const hi = Math.max(cd.l, cd.h);
-    let o = cd.c * (0.9985 + r() * 0.003);
-    if (o < lo) o = lo;
-    if (o > hi) o = hi;
-    opens[i] = r4(o);
-    shorts[i] = r() >= 0.62;
-    const raw = shorts[i] ? opens[i]! * (1 - actuals[i]! / 100) : opens[i]! * (1 + actuals[i]! / 100);
-    let dlo = Infinity;
-    let dhi = -Infinity;
-    for (const c of cds) { if (c.l < dlo) dlo = c.l; if (c.h > dhi) dhi = c.h; }
-    closes[i] = r4(Math.max(dlo, Math.min(dhi, raw)));
+    const cA = cds[Math.min(cds.length - 1, Math.floor((t0 / 1440) * cds.length))]!;
+    const cB = cds[Math.min(cds.length - 1, Math.floor((t1 / 1440) * cds.length))]!;
+    loA[i] = Math.min(cA.l, cA.h); hiA[i] = Math.max(cA.l, cA.h);
+    loB[i] = Math.min(cB.l, cB.h); hiB[i] = Math.max(cB.l, cB.h);
+    opens[i] = r4(inRange(cA, r));
+    shorts[i] = target[i]! < 0 ? r() < 0.55 : r() < 0.62;
+    const dir = shorts[i] ? -1 : 1;
+    const want = opens[i]! * (1 + (dir * target[i]!) / 10000);
+    let e = want;
+    if (e < loB[i]!) e = loB[i]!;
+    if (e > hiB[i]!) e = hiB[i]!;
+    closes[i] = r4(e);
+    retBp[i] = Math.round(((shorts[i] ? -1 : 1) * (closes[i]! / opens[i]! - 1)) * 100);
   }
 
+  /* Residue is worked off by sliding a price one tick at a time, staying inside
+     its own candle, so no value ever leaves the real range. */
+  let delta = rateBp - retBp.reduce((a, b) => a + b, 0);
+  const spin = retBp.map((_, i) => i).sort(() => r() - 0.5);
+  let guard = 0;
+  while (delta !== 0 && guard < 40000) {
+    guard++;
+    let moved = false;
+    for (const i of spin) {
+      if (delta === 0) break;
+      const sgn = delta > 0 ? 1 : -1;
+      const dir = shorts[i] ? -1 : 1;
+      const step = Math.max(opens[i]! * 0.0001, 1e-9);
+      let nx = closes[i]! + dir * step * sgn;
+      if (nx > hiB[i]!) nx = hiB[i]!;
+      if (nx < loB[i]!) nx = loB[i]!;
+      nx = r4(nx);
+      if (nx === closes[i]) {
+        let ne = opens[i]! - dir * step * sgn;
+        if (ne > hiA[i]!) ne = hiA[i]!;
+        if (ne < loA[i]!) ne = loA[i]!;
+        ne = r4(ne);
+        if (ne === opens[i]) continue;
+        opens[i] = ne;
+      } else {
+        closes[i] = nx;
+      }
+      const nb = Math.round(((shorts[i] ? -1 : 1) * (closes[i]! / opens[i]! - 1)) * 100);
+      if (nb !== retBp[i]) { delta += retBp[i]! - nb; retBp[i] = nb; }
+      moved = true;
+    }
+    if (!moved) break;
+  }
   const rows: Row[] = picks.map((c, i) => ({
     symbol: c,
     side: shorts[i] ? 'short' : 'long',
@@ -202,7 +231,7 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     close: closes[i]!,
     opened: times[i]!.t0,
     closed: times[i]!.t1,
-    ret: actuals[i]!,
+    ret: retBp[i]!,
   }));
   rows.sort((a, b) => a.opened - b.opened);
   return rows;
@@ -218,7 +247,7 @@ async function insertRows(c: Q, day: string, rows: Row[]): Promise<void> {
     await c.query(
       `insert into trade_results (day, seq, symbol, side, open_px, close_px, opened_min, closed_min, ret_bp)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [day, i, r.symbol, r.side, r.open, r.close, r.opened, r.closed, Math.round(r.ret * 100)],
+      [day, i, r.symbol, r.side, r.open, r.close, r.opened, r.closed, Math.round(r.ret)],
     );
   }
 }
