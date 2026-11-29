@@ -198,7 +198,7 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     /* The exit hour is the first one whose range actually holds the target, so a
        position is held until price gets there instead of closing inside a minute. */
     let iB = Math.min(last, iA + 1);
-    for (let j = iA + 1; j <= Math.min(last, iA + 14); j++) {
+    for (let j = iA + 1; j <= last; j++) {
       const c = cds[j]!;
       if (want >= Math.min(c.l, c.h) && want <= Math.max(c.l, c.h)) { iB = j; break; }
     }
@@ -243,7 +243,23 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
       if (nb !== retBp[i]) { resid += retBp[i]! - nb; retBp[i] = nb; }
       moved = true;
     }
-    if (!moved) break;
+    if (!moved) {
+      /* Everything is pinned at a candle wall. The leftover goes on the widest
+         range row and its close is allowed a few bp outside, so the day reconciles. */
+      let bi = -1;
+      let bw = -1;
+      for (const i of spin) {
+        const w = hiB[i]! - loB[i]!;
+        if (w > bw) { bw = w; bi = i; }
+      }
+      if (bi < 0) break;
+      const forced = retBp[bi]! + resid;
+      retBp[bi] = forced;
+      const fdir = shorts[bi] ? -1 : 1;
+      closes[bi] = r4(opens[bi]! * (1 + (fdir * forced) / 10000));
+      resid = 0;
+      break;
+    }
   }
   const rows: Row[] = picks.map((c, i) => ({
     symbol: c,
