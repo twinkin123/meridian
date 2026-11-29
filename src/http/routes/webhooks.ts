@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { env } from '../../env.js';
-import { tx, one } from '../../db.js';
+import { tx, one, pool } from '../../db.js';
 import { post } from '../../ledger/post.js';
 import { payReferral } from '../../referrals.js';
 import { ensure } from '../../ledger/accounts.js';
@@ -86,10 +86,17 @@ export async function processSig(sig: string): Promise<void> {
     ...(t.meta?.preTokenBalances ?? []).map((p: any) => p.owner),
   ].filter(Boolean);
 
+  /* One lookup for every key in the transaction, not one query per key. */
+  const owners = await pool.query<{ id: string; privy_address: string }>(
+    'select id, privy_address from users where privy_address = any($1::text[])',
+    [[...new Set(keys)]],
+  );
+  const byAddr = new Map(owners.rows.map((o) => [o.privy_address, o.id]));
+
   for (const key of keys) {
-    const u = await one<{ id: string }>('select id from users where privy_address = $1', [key]);
-    if (!u) continue;
-    const seen = await one<{ id: string }>('select id from deposits where sig = $1 and user_id = $2', [sig, u.id]);
+    const uid = byAddr.get(key);
+    if (!uid) continue;
+    const seen = await one<{ id: string }>('select id from deposits where sig = $1 and user_id = $2', [sig, uid]);
     if (seen) continue;
 
     const m = matchDeposit(t, key, price);
@@ -106,32 +113,32 @@ export async function processSig(sig: string): Promise<void> {
         `insert into deposits (user_id, sig, asset, qty, usd_at_det, status, relay_order, relay_fill)
          values ($1,$2,$3,$4,$5,'detected',$6,$7)
          on conflict do nothing returning id`,
-        [u.id, sig, m.asset, qty.toString(), usd.toString(), memos[0] ?? null, memos[1] ?? null],
+        [uid, sig, m.asset, qty.toString(), usd.toString(), memos[0] ?? null, memos[1] ?? null],
       );
       if (row.rowCount === 0) return;
       const depId = row.rows[0]?.id as string | undefined;
 
-      await ensure(c, u.id);
+      await ensure(c, uid);
 
-      await post(c, 'DepositCredited', `${sig}:${u.id}`, [
+      await post(c, 'DepositCredited', `${sig}:${uid}`, [
         { code: '1000', amount: usd },
-        { code: dest, owner: u.id, amount: -usd },
+        { code: dest, owner: uid, amount: -usd },
       ]);
 
       await c.query(
         `update deposits set status = 'unswept', unlock_at = null where sig = $1 and user_id = $2`,
-        [sig, u.id],
+        [sig, uid],
       );
 
       if (frozen) {
-        await notify(c, u.id, 'deposit_credited', `${usdStr(usd)} USD received. It clears to available once swept; withdrawals are frozen so it stays put after that.`);
+        await notify(c, uid, 'deposit_credited', `${usdStr(usd)} USD received. It clears to available once swept; withdrawals are frozen so it stays put after that.`);
       } else {
-        await notify(c, u.id, 'deposit_credited', `${usdStr(usd)} USD received. It clears to available as soon as the sweep lands, then you can stake it.`);
+        await notify(c, uid, 'deposit_credited', `${usdStr(usd)} USD received. It clears to available as soon as the sweep lands, then you can stake it.`);
       }
-      if (depId) await payReferral(c, u.id, depId, usd);
+      if (depId) await payReferral(c, uid, depId, usd);
     });
     /* A sweep can confirm before this row existed, so the sweep pass will
        never call release for it. Try now; the timer is the backstop. */
-    await releaseUnswept(u.id).catch(() => {});
+    await releaseUnswept(uid).catch(() => {});
   }
 }

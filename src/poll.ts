@@ -100,9 +100,10 @@ export async function pollDeposits(): Promise<void> {
     );
     if (rows.length === 0) return;
 
-    for (const row of rows) {
-      hits += await syncOne(row);
-      await sleep(120);
+    const CONCURRENCY = Number(process.env.POLL_CONCURRENCY ?? 8);
+    for (let i = 0; i < rows.length; i += CONCURRENCY) {
+      for (const h of await Promise.all(rows.slice(i, i + CONCURRENCY).map((row) => syncOne(row)))) hits += h;
+      await sleep(50);
     }
 
     if (hits) console.log('poll: processed', hits, 'signatures across', rows.length, 'addresses');
