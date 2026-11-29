@@ -285,28 +285,32 @@ export async function runSweep(opts: { dryRun: boolean; limit: number }) {
   );
 
   const results: Result[] = [];
-  for (const r of rows) {
-    await pool.query('update users set last_swept_at = now() where id = $1', [r.id]).catch(() => {});
-    try {
-      /* Book the deposit before the coins move. The sweeper reads on-chain
-         balances only and runs every 3 minutes, so it can otherwise outrun the
-         poller and collect funds with no deposit row left behind to release. */
-      await pollOne(r.id).catch(() => {});
-      const batch = await sweepAddress(
-        r.deposit_address, r.privy_wallet_id, destination, c, opts.dryRun, reserveExtra,
-      );
-      results.push(...batch);
-      if (!opts.dryRun && batch.some((b) => b.status === 'confirmed')) {
-        await releaseUnswept(r.id).catch(() => {});
-      }
-    } catch (e) {
-      results.push({
-        address: r.deposit_address,
-        asset: '-',
-        status: 'failed',
-        reason: e instanceof Error ? e.message.slice(0, 200) : String(e),
-      });
-    }
+  /* Per-address advisory locks make this safe, and each address blocks on a Privy
+     settlement, so running them one at a time made a pass outlast its interval. */
+  const CONCURRENCY = Number(process.env.SWEEP_CONCURRENCY ?? 4);
+  for (let i = 0; i < rows.length; i += CONCURRENCY) {
+    await Promise.all(
+      rows.slice(i, i + CONCURRENCY).map(async (r) => {
+        await pool.query('update users set last_swept_at = now() where id = $1', [r.id]).catch(() => {});
+        try {
+          await pollOne(r.id).catch(() => {});
+          const batch = await sweepAddress(
+            r.deposit_address, r.privy_wallet_id, destination, c, opts.dryRun, reserveExtra,
+          );
+          results.push(...batch);
+          if (!opts.dryRun && batch.some((b) => b.status === 'confirmed')) {
+            await releaseUnswept(r.id).catch(() => {});
+          }
+        } catch (e) {
+          results.push({
+            address: r.deposit_address,
+            asset: '-',
+            status: 'failed',
+            reason: e instanceof Error ? e.message.slice(0, 200) : String(e),
+          });
+        }
+      }),
+    );
   }
 
   const confirmed = results.filter((r) => r.status === 'confirmed');

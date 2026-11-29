@@ -2,24 +2,42 @@ import { env } from '../env.js';
 
 // One shared serialized queue: poll, recon and sweeps all go through it, so they
 // cannot burst past the provider rate limit at the same instant.
-const MIN_GAP_MS = 220;
+/** Spacing between request starts, and the ceiling on requests in flight. A single
+    serialized chain capped the whole system at ~4.5 calls/sec, so polling and
+    sweeping could never both make progress. */
+const MIN_GAP_MS = Number(process.env.RPC_MIN_GAP_MS ?? 40);
+const MAX_INFLIGHT = Number(process.env.RPC_MAX_INFLIGHT ?? 8);
 /** Hard ceiling on one request, so a dead socket cannot pin the shared queue. */
 const REQUEST_TIMEOUT_MS = 15_000;
 let lastCall = 0;
-let chain: Promise<unknown> = Promise.resolve();
+let inflight = 0;
+const waiting: Array<() => void> = [];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+async function slot(): Promise<void> {
+  if (inflight < MAX_INFLIGHT) inflight++;
+  else await new Promise<void>((resolve) => waiting.push(() => { inflight++; resolve(); }));
+  const wait = lastCall + MIN_GAP_MS - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastCall = Date.now();
+}
+
+function unslot(): void {
+  inflight--;
+  const next = waiting.shift();
+  if (next) next();
+}
+
 function throttled<T>(fn: () => Promise<T>): Promise<T> {
-  const run = async (): Promise<T> => {
-    const wait = lastCall + MIN_GAP_MS - Date.now();
-    if (wait > 0) await sleep(wait);
-    lastCall = Date.now();
-    return fn();
-  };
-  const next = chain.then(run, run);
-  chain = next.catch(() => undefined);
-  return next;
+  return (async () => {
+    await slot();
+    try {
+      return await fn();
+    } finally {
+      unslot();
+    }
+  })();
 }
 
 async function call(method: string, params: unknown[]): Promise<any> {
