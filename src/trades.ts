@@ -28,11 +28,15 @@ async function refreshAnchors(): Promise<void> {
   } catch (_) {}
 }
 
-/* Deliberately never awaited: generate() stays synchronous so a slow quote
-   feed can never hold a credit transaction open. Cold start uses the table. */
-function anchorsNow(): Record<string, number> {
+/* Awaited before a day is generated. The map is warm in normal running, so the
+   wait only happens on a cold process, and it is capped so a dead quote feed
+   cannot stall a credit run. */
+async function anchorsFor(): Promise<Record<string, number>> {
   if (!anchors || Date.now() - anchors.at > ANCHOR_TTL) {
     if (!anchorFlight) anchorFlight = refreshAnchors().finally(() => { anchorFlight = null; });
+    try {
+      await Promise.race([anchorFlight, new Promise((r) => setTimeout(r, 3000))]);
+    } catch (_) {}
   }
   return anchors ? anchors.map : {};
 }
@@ -157,7 +161,7 @@ async function insertRows(c: Q, day: string, rows: Row[]): Promise<void> {
 }
 
 async function createDay(day: string, rateBp: number, source: 'recorded' | 'estimated'): Promise<void> {
-  const rows = generate(day, rateBp, anchorsNow());
+  const rows = generate(day, rateBp, await anchorsFor());
   await tx(async (t) => {
     const ins = await t.query(
       `insert into trade_days (day, rate_bp, source) values ($1, $2, $3)
@@ -171,7 +175,7 @@ async function createDay(day: string, rateBp: number, source: 'recorded' | 'esti
 
 /* A day opened at the previous rate is rewritten once the real rate exists. */
 async function promoteDay(day: string, rateBp: number): Promise<void> {
-  const rows = generate(day, rateBp, anchorsNow());
+  const rows = generate(day, rateBp, await anchorsFor());
   await tx(async (t) => {
     const upd = await t.query(
       `update trade_days set rate_bp = $2, source = 'recorded'
@@ -216,7 +220,7 @@ export async function ensureDay(day: string): Promise<void> {
 
 /** Writes a day at the real rate. Safe to call inside the credit transaction. */
 export async function recordDay(c: Q, day: string, rateBp: number): Promise<void> {
-  const rows = generate(day, rateBp, anchorsNow());
+  const rows = generate(day, rateBp, await anchorsFor());
   await c.query(
     `insert into trade_days (day, rate_bp, source) values ($1, $2, 'recorded')
      on conflict (day) do update set rate_bp = excluded.rate_bp, source = 'recorded'`,
