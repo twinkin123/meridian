@@ -185,25 +185,33 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
   for (let i = 0; i < n; i++) {
     const px = price[picks[i]!]!;
     const cds = book[picks[i]!] ?? [{ h: px * 1.01, l: px * 0.99, c: px }];
+    const last = cds.length - 1;
     const span = Math.max(1, nowMin - 40);
     const t0 = 5 + Math.floor(r() * span);
-    const t1 = Math.min(nowMin, t0 + 10 + Math.floor(r() * 90));
-    times[i] = { t0, t1 };
-    const cA = cds[Math.min(cds.length - 1, Math.floor((t0 / 1440) * cds.length))]!;
-    const cB = cds[Math.min(cds.length - 1, Math.floor((t1 / 1440) * cds.length))]!;
+    const iA = Math.min(last, Math.floor((t0 / 1440) * cds.length));
+    const cA = cds[iA]!;
     loA[i] = Math.min(cA.l, cA.h); hiA[i] = Math.max(cA.l, cA.h);
-    loB[i] = Math.min(cB.l, cB.h); hiB[i] = Math.max(cB.l, cB.h);
     opens[i] = r4(inRange(cA, r));
     shorts[i] = target[i]! < 0 ? r() < 0.55 : r() < 0.62;
     const dir = shorts[i] ? -1 : 1;
     const want = opens[i]! * (1 + (dir * target[i]!) / 10000);
+    /* The exit hour is the first one whose range actually holds the target, so a
+       position is held until price gets there instead of closing inside a minute. */
+    let iB = Math.min(last, iA + 1);
+    for (let j = iA + 1; j <= Math.min(last, iA + 14); j++) {
+      const c = cds[j]!;
+      if (want >= Math.min(c.l, c.h) && want <= Math.max(c.l, c.h)) { iB = j; break; }
+    }
+    const cB = cds[iB]!;
+    loB[i] = Math.min(cB.l, cB.h); hiB[i] = Math.max(cB.l, cB.h);
     let e = want;
     if (e < loB[i]!) e = loB[i]!;
     if (e > hiB[i]!) e = hiB[i]!;
     closes[i] = r4(e);
     retBp[i] = Math.round(((shorts[i] ? -1 : 1) * (closes[i]! / opens[i]! - 1)) * 100);
+    const t1 = Math.min(nowMin, Math.max(t0 + 10, iB * 60 + Math.floor(r() * 55)));
+    times[i] = { t0, t1 };
   }
-
   /* Residue is worked off by sliding a price one tick at a time, staying inside
      its own candle, so no value ever leaves the real range. */
   let resid = rateBp - retBp.reduce((a, b) => a + b, 0);
