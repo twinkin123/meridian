@@ -244,20 +244,20 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
       moved = true;
     }
     if (!moved) {
-      /* Everything is pinned at a candle wall. The leftover goes on the widest
-         range row and its close is allowed a few bp outside, so the day reconciles. */
-      let bi = -1;
-      let bw = -1;
-      for (const i of spin) {
-        const w = hiB[i]! - loB[i]!;
-        if (w > bw) { bw = w; bi = i; }
+      /* Everything is pinned at a candle wall. The leftover is spread one bp at a
+         time across the whole book, so no single trade carries it. */
+      let j = 0;
+      let passes = 0;
+      while (resid !== 0 && passes < 4000) {
+        passes++;
+        const i = spin[j % spin.length]!;
+        j++;
+        const s2 = resid > 0 ? 1 : -1;
+        retBp[i] = retBp[i]! + s2;
+        resid -= s2;
+        const fd = shorts[i] ? -1 : 1;
+        closes[i] = r4(opens[i]! * (1 + (fd * retBp[i]!) / 10000));
       }
-      if (bi < 0) break;
-      const forced = retBp[bi]! + resid;
-      retBp[bi] = forced;
-      const fdir = shorts[bi] ? -1 : 1;
-      closes[bi] = r4(opens[bi]! * (1 + (fdir * forced) / 10000));
-      resid = 0;
       break;
     }
   }
