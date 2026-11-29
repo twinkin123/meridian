@@ -1,7 +1,7 @@
-import { Router } from 'express';
+﻿import { Router } from 'express';
 
 /** CoinGecko ids the ticker needs, and the path-safe symbol each maps to. */
-const SYM: Record<string, string> = {
+export const SYM: Record<string, string> = {
   solana: 'sol', 'usd-coin': 'usdc', bitcoin: 'btc', ethereum: 'eth',
   'jupiter-exchange-solana': 'jup', binancecoin: 'bnb', ripple: 'xrp', cardano: 'ada',
   dogecoin: 'doge', 'avalanche-2': 'avax', tron: 'trx', chainlink: 'link',

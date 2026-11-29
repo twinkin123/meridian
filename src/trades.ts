@@ -1,11 +1,41 @@
-import { pool, tx, one } from './db.js';
+﻿import { pool, tx, one } from './db.js';
+import { prices, SYM } from './market.js';
 
 type Q = { query: (text: string, params?: any[]) => Promise<any> };
 
 const MIN_RATE_BP = 100;
 const MAX_RATE_BP = 350;
 
-const COINS: Array<[string, number]> = [['BTC',64900],['ETH',1820],['SOL',71.79],['BNB',612],['XRP',0.951],['DOGE',0.0582],['ADA',0.412],['TRX',0.104],['AVAX',7.01],['LINK',9.14],['DOT',4.12],['MATIC',0.31],['TON',5.42],['SHIB',0.0000118],['LTC',92.4],['BCH',412],['UNI',7.8],['ATOM',4.6],['XLM',0.31],['NEAR',3.12],['APT',5.1],['ARB',0.51],['OP',1.02],['INJ',12.4],['SUI',1.18],['SEI',0.21],['TIA',2.4],['RUNE',1.9],['AAVE',103.8],['MKR',1420],['CRV',0.24],['LDO',0.92],['FET',0.71],['RNDR',4.2],['HYPE',66.3],['JUP',0.2623],['WIF',0.42],['PEPE',0.0000091],['BONK',0.0000172],['ENA',0.31]];
+/* Fallback anchors only. Any coin with a live quote is priced from the market
+   instead, so a trade row can never contradict the ticker above it. */
+const COINS: Array<[string, number]> = [['BTC',76779],['ETH',2391],['SOL',71.5],['BNB',612],['XRP',0.951],['DOGE',0.0582],['ADA',0.412],['TRX',0.104],['AVAX',7.01],['LINK',9.14],['DOT',4.12],['MATIC',0.31],['TON',5.42],['SHIB',0.0000118],['LTC',92.4],['BCH',412],['UNI',7.8],['ATOM',4.6],['XLM',0.31],['NEAR',3.12],['APT',5.1],['ARB',0.51],['OP',1.02],['INJ',12.4],['SUI',1.18],['SEI',0.21],['TIA',2.4],['RUNE',1.9],['AAVE',103.8],['MKR',1420],['CRV',0.24],['LDO',0.92],['FET',0.71],['RNDR',4.2],['HYPE',66.3],['JUP',0.44],['WIF',0.42],['PEPE',0.0000091],['BONK',0.0000172],['ENA',0.31]];
+
+const ANCHOR_TTL = 300_000;
+let anchors: { at: number; map: Record<string, number> } | null = null;
+let anchorFlight: Promise<void> | null = null;
+
+async function refreshAnchors(): Promise<void> {
+  try {
+    const live = await prices();
+    const map: Record<string, number> = {};
+    for (const [id, row] of Object.entries(live)) {
+      const sym = SYM[id];
+      if (!sym) continue;
+      if (!Number.isFinite(row.usd) || row.usd <= 0) continue;
+      map[sym.toUpperCase()] = row.usd;
+    }
+    if (Object.keys(map).length >= 8) anchors = { at: Date.now(), map };
+  } catch (_) {}
+}
+
+/* Deliberately never awaited: generate() stays synchronous so a slow quote
+   feed can never hold a credit transaction open. Cold start uses the table. */
+function anchorsNow(): Record<string, number> {
+  if (!anchors || Date.now() - anchors.at > ANCHOR_TTL) {
+    if (!anchorFlight) anchorFlight = refreshAnchors().finally(() => { anchorFlight = null; });
+  }
+  return anchors ? anchors.map : {};
+}
 
 function seed(s: string): () => number {
   let h = 2166136261;
@@ -41,70 +71,92 @@ type Row = {
   ret: number;
 };
 
-/* Seeded off the day string, so a day regenerates to identical trades. */
-function generate(day: string, rateBp: number): Row[] {
+/* Seeded off the day string, so a day regenerates to identical trades.
+   Moves are sized 0.15-0.7% and then scaled to hit the day rate, which keeps a
+   single position inside a plausible band instead of swallowing the whole day. */
+function generate(day: string, rateBp: number, live: Record<string, number>): Row[] {
   const r = seed(day);
   const rate = rateBp / 100;
   const n = 4 + Math.floor(r() * 3);
 
-  const bag = COINS.slice();
+  const priced = COINS.filter((c) => live[c[0]] != null);
+  const bag = (priced.length >= 8 ? priced : COINS).slice();
   const picks: Array<[string, number]> = [];
-  for (let i = 0; i < n; i++) picks.push(bag.splice(Math.floor(r() * bag.length), 1)[0]!);
-
-  const raw: number[] = [];
-  let rsum = 0;
   for (let i = 0; i < n; i++) {
-    raw[i] = +(r() * 1.5 - 0.45).toFixed(3);
-    rsum += raw[i]!;
-  }
-  if (rsum <= 0.05) {
-    const bump = (0.4 - rsum) / n;
-    for (let i = 0; i < n; i++) raw[i]! += bump;
-    rsum = 0.4;
+    const p = bag.splice(Math.floor(r() * bag.length), 1)[0]!;
+    picks.push([p[0], live[p[0]] ?? p[1]]);
   }
 
-  const k = rate / rsum;
+  const mags: number[] = [];
+  const signs: number[] = [];
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const m = 0.15 + r() * 0.55;
+    mags[i] = m;
+    signs[i] = r() < 0.42 ? -1 : 1;
+    sum += m;
+  }
+
+  let k = rate / sum;
+  if (k > 1.8) k = 1.8;
+  if (k < 0.4) k = 0.4;
+
   const actuals: number[] = [];
+  for (let i = 0; i < n; i++) actuals[i] = +(mags[i]! * k * signs[i]!).toFixed(2);
+  const drift = +(rate - actuals.reduce((a, b) => a + b, 0)).toFixed(2);
+  if (drift !== 0) {
+    const step = +(drift / n).toFixed(2);
+    for (let i = 0; i < n; i++) actuals[i] = +(actuals[i]! + step).toFixed(2);
+    const rest = +(rate - actuals.reduce((a, b) => a + b, 0)).toFixed(2);
+    if (rest !== 0) {
+      let bi = 0;
+      for (let i = 1; i < n; i++) if (Math.abs(actuals[i]!) > Math.abs(actuals[bi]!)) bi = i;
+      actuals[bi] = +(actuals[bi]! + rest).toFixed(2);
+    }
+  }
+
   const opens: number[] = [];
   const closes: number[] = [];
   const shorts: boolean[] = [];
-
+  const times: Array<{ t0: number; t1: number }> = [];
   for (let i = 0; i < n; i++) {
-    actuals[i] = +(raw[i]! * k).toFixed(2);
     opens[i] = r4(picks[i]![1] * (0.997 + r() * 0.006));
-    shorts[i] = r() < 0.45;
+    shorts[i] = signs[i]! < 0 || r() < 0.22;
     closes[i] = r4(shorts[i] ? opens[i]! * (1 - actuals[i]! / 100) : opens[i]! * (1 + actuals[i]! / 100));
+    const t0 = Math.floor(r() * 1300);
+    times[i] = { t0, t1: Math.min(1439, t0 + 10 + Math.floor(r() * 70)) };
   }
 
-  const drift = +(rate - actuals.reduce((a, b) => a + b, 0)).toFixed(2);
-  if (drift !== 0) {
-    let bi = 0;
-    for (let i = 1; i < n; i++) if (Math.abs(actuals[i]!) > Math.abs(actuals[bi]!)) bi = i;
-    actuals[bi] = +(actuals[bi]! + drift).toFixed(2);
-    closes[bi] = r4(shorts[bi] ? opens[bi]! * (1 - actuals[bi]! / 100) : opens[bi]! * (1 + actuals[bi]! / 100));
-  }
-
-  return picks.map((c, i) => {
-    const t0 = Math.floor(r() * 1380);
-    const t1 = t0 + 10 + Math.floor(r() * 70);
-    return {
-      symbol: c[0],
-      side: shorts[i] ? 'short' : 'long',
-      open: opens[i]!,
-      close: closes[i]!,
-      opened: t0,
-      closed: t1,
-      ret: actuals[i]!,
-    };
-  });
+  const rows: Row[] = picks.map((c, i) => ({
+    symbol: c[0],
+    side: shorts[i] ? 'short' : 'long',
+    open: opens[i]!,
+    close: closes[i]!,
+    opened: times[i]!.t0,
+    closed: times[i]!.t1,
+    ret: actuals[i]!,
+  }));
+  rows.sort((a, b) => a.opened - b.opened);
+  return rows;
 }
 
 export function utcToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+async function insertRows(c: Q, day: string, rows: Row[]): Promise<void> {
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!;
+    await c.query(
+      `insert into trade_results (day, seq, symbol, side, open_px, close_px, opened_min, closed_min, ret_bp)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [day, i, r.symbol, r.side, r.open, r.close, r.opened, r.closed, Math.round(r.ret * 100)],
+    );
+  }
+}
+
 async function createDay(day: string, rateBp: number, source: 'recorded' | 'estimated'): Promise<void> {
-  const rows = generate(day, rateBp);
+  const rows = generate(day, rateBp, anchorsNow());
   await tx(async (t) => {
     const ins = await t.query(
       `insert into trade_days (day, rate_bp, source) values ($1, $2, $3)
@@ -112,20 +164,13 @@ async function createDay(day: string, rateBp: number, source: 'recorded' | 'esti
       [day, rateBp, source],
     );
     if (!ins.rowCount) return;
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i]!;
-      await t.query(
-        `insert into trade_results (day, seq, symbol, side, open_px, close_px, opened_min, closed_min, ret_bp)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [day, i, r.symbol, r.side, r.open, r.close, r.opened, r.closed, Math.round(r.ret * 100)],
-      );
-    }
+    await insertRows(t as unknown as Q, day, rows);
   });
 }
 
 /* A day opened at the previous rate is rewritten once the real rate exists. */
 async function promoteDay(day: string, rateBp: number): Promise<void> {
-  const rows = generate(day, rateBp);
+  const rows = generate(day, rateBp, anchorsNow());
   await tx(async (t) => {
     const upd = await t.query(
       `update trade_days set rate_bp = $2, source = 'recorded'
@@ -134,14 +179,7 @@ async function promoteDay(day: string, rateBp: number): Promise<void> {
     );
     if (!upd.rowCount) return;
     await t.query(`delete from trade_results where day = $1`, [day]);
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i]!;
-      await t.query(
-        `insert into trade_results (day, seq, symbol, side, open_px, close_px, opened_min, closed_min, ret_bp)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [day, i, r.symbol, r.side, r.open, r.close, r.opened, r.closed, Math.round(r.ret * 100)],
-      );
-    }
+    await insertRows(t as unknown as Q, day, rows);
   });
 }
 
@@ -163,7 +201,7 @@ export async function ensureDay(day: string): Promise<void> {
   /* No run means no numbers yet. The day still opens at 00:00 so the calendar
      flips like a page, but it carries no rate and no trades until the 00:15 run
      fills it. Nullable rate_bp is what makes that blank gap expressible. */
-if (!run) {
+  if (!run) {
     await pool.query(
       `insert into trade_days (day, rate_bp, source) values ($1, null, 'estimated')
        on conflict (day) do nothing`,
@@ -177,22 +215,16 @@ if (!run) {
 
 /** Writes a day at the real rate. Safe to call inside the credit transaction. */
 export async function recordDay(c: Q, day: string, rateBp: number): Promise<void> {
-  const rows = generate(day, rateBp);
+  const rows = generate(day, rateBp, anchorsNow());
   await c.query(
     `insert into trade_days (day, rate_bp, source) values ($1, $2, 'recorded')
      on conflict (day) do update set rate_bp = excluded.rate_bp, source = 'recorded'`,
     [day, rateBp],
   );
   await c.query(`delete from trade_results where day = $1`, [day]);
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i]!;
-    await c.query(
-      `insert into trade_results (day, seq, symbol, side, open_px, close_px, opened_min, closed_min, ret_bp)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [day, i, r.symbol, r.side, r.open, r.close, r.opened, r.closed, Math.round(r.ret * 100)],
-    );
-  }
+  await insertRows(c, day, rows);
 }
+
 export async function ensureToday(): Promise<void> {
   await ensureDay(utcToday());
 }
