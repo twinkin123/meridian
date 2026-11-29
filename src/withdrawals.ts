@@ -35,6 +35,9 @@ export const FEE_HEADROOM = 100_000n;
 export const PRIORITY_MICRO = 200_000;
 export const MAX_ATTEMPTS = 3;
 
+/** How long a worker waits on a Privy action before parking the row for resume. */
+export const PAYOUT_WAIT_MS = Number(process.env.PAYOUT_WAIT_MS ?? 8_000);
+
 /** Legacy share test: computed and logged, no longer enforced. */
 function wdSharePct(): bigint {
   const raw = (process.env.WD_SHARE_PCT ?? '').trim();
@@ -495,7 +498,7 @@ export async function payoutWithdrawal(
       lastAction = action;
       await pool.query(`update withdrawals set privy_action_id = $2, sig = $2 where id = $1`, [id, action]);
 
-      const settled = await waitForTreasuryAction(action);
+      const settled = await waitForTreasuryAction(action, PAYOUT_WAIT_MS);
       if (settled === 'succeeded') {
         const onchain = (await findTransferSig(row.address, qty, row.asset, new Date(row.created_at).getTime(), usedSigs)) ?? action;
         await finalize(id, onchain, action, row.user_id, row.address, usd, qty);

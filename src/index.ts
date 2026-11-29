@@ -282,8 +282,8 @@ const server = app.listen(port, () => {
   every(10 * 60 * 1000, watchDeposits, 'deposit-watch');
   every(15 * 60 * 1000, watchSweepStalls, 'sweep-watch');
   every(15 * 60 * 1000, watchEvmDeposits, 'evm-watch');
-  every(5 * 60 * 1000, resumeStuckWithdrawals, 'resume');
-  every(60 * 1000, payApproved, 'payout');
+  every(60 * 1000, resumeStuckWithdrawals, 'resume');
+  every(10 * 1000, payApproved, 'payout');
   every(6 * 60 * 60 * 1000, pruneAuth, 'prune');
   every(6 * 60 * 60 * 1000, refreshRoutes, 'routes');
   void singleFlight('settle', runSettlementIfDue).catch((e) => console.error('settle', e));
