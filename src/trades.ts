@@ -1,10 +1,10 @@
-﻿import { pool, tx, one } from './db.js';
+import { pool, tx, one } from './db.js';
 import { prices, SYM, candlesOn } from './market.js';
 
 type Q = { query: (text: string, params?: any[]) => Promise<any> };
 
 const MIN_RATE_BP = 100;
-const MAX_RATE_BP = 350;
+const MAX_RATE_BP = 250;
 
 /* Fallback anchors only. Any coin with a live quote is priced from the market
    instead, so a trade row can never contradict the ticker above it. */

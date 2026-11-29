@@ -5,7 +5,7 @@ import { recordDay } from '../trades.js';
 import { freezeLevel } from '../recon.js';
 
 const MIN_BP = 100;
-const MAX_BP = 350;
+const MAX_BP = 250;
 const FEE_BP = 1500;
 const MIN_STAKE = 10_000_000n;
 const SLICES = 4;
@@ -20,7 +20,7 @@ type Stake = { id: string; asset: string; usd_at_det: string };
  *
  * Credit is paid on locked principal only. Idle available balance earns
  * nothing, so a user with no open stake gets nothing that day. The gross rate
- * is drawn from the 1-3.5% band and the platform keeps FEE_BP of it; the
+ * is drawn from the 1-2.5% band and the platform keeps FEE_BP of it; the
  * remainder is what the user receives.
  *
  * With auto-compound on, each stake keeps its own profit and the row simply
