@@ -156,6 +156,19 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     target[i] = losing ? -Math.round((60 + r() * 120) * scale) : Math.round((30 + r() * 90) * scale);
   }
 
+  /* Targets already sum to rateBp, so the winners carry the day and the price
+     loop below only has clamp error left to fix. */
+  let delta = rateBp - target.reduce((a, b) => a + b, 0);
+  const winIdx = target.map((_, i) => i).filter((i) => target[i]! > 0);
+  const pool = winIdx.length ? winIdx : target.map((_, i) => i);
+  let k = 0;
+  while (delta !== 0) {
+    const i = pool[k % pool.length]!;
+    target[i] = target[i]! + (delta > 0 ? 1 : -1);
+    delta += delta > 0 ? -1 : 1;
+    k++;
+  }
+
   const opens: number[] = [];
   const closes: number[] = [];
   const shorts: boolean[] = [];
@@ -193,15 +206,15 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
 
   /* Residue is worked off by sliding a price one tick at a time, staying inside
      its own candle, so no value ever leaves the real range. */
-  let delta = rateBp - retBp.reduce((a, b) => a + b, 0);
+  let resid = rateBp - retBp.reduce((a, b) => a + b, 0);
   const spin = retBp.map((_, i) => i).sort(() => r() - 0.5);
   let guard = 0;
-  while (delta !== 0 && guard < 40000) {
+  while (resid !== 0 && guard < 40000) {
     guard++;
     let moved = false;
     for (const i of spin) {
-      if (delta === 0) break;
-      const sgn = delta > 0 ? 1 : -1;
+      if (resid === 0) break;
+      const sgn = resid > 0 ? 1 : -1;
       const dir = shorts[i] ? -1 : 1;
       const step = Math.max(opens[i]! * 0.0001, 1e-9);
       let nx = closes[i]! + dir * step * sgn;
@@ -219,7 +232,7 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
         closes[i] = nx;
       }
       const nb = Math.round(((shorts[i] ? -1 : 1) * (closes[i]! / opens[i]! - 1)) * 100);
-      if (nb !== retBp[i]) { delta += retBp[i]! - nb; retBp[i] = nb; }
+      if (nb !== retBp[i]) { resid += retBp[i]! - nb; retBp[i] = nb; }
       moved = true;
     }
     if (!moved) break;
