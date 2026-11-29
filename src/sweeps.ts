@@ -1,4 +1,5 @@
 import { releaseUnswept } from './release.js';
+import { getSplAmount } from './solana/rpc.js';
 import { pollOne } from './poll.js';
 import { transferFrom, getAction, waitForAction, usdc, sol, treasuryOnchainAddress } from './privy.js';
 import {
@@ -176,14 +177,10 @@ async function sweepUsdc(
   c: Connection,
   dryRun: boolean,
 ): Promise<Result> {
-  const ata = await getAssociatedTokenAddress(USDC_MINT, owner);
-
-  let amount = 0n;
-  try {
-    amount = BigInt((await getAccount(c, ata)).amount);
-  } catch {
-    return { address, asset: 'USDC', status: 'skipped', reason: 'no_ata' };
-  }
+  /* Sum every USDC account the owner holds, not just the canonical ATA. Credit is
+     booked from all of them, so sweeping only the ATA strands funds in any other
+     account for good - and a skipped result writes no row, so it stays invisible. */
+  const amount = await getSplAmount(address, USDC_MINT.toBase58());
   if (amount === 0n) return { address, asset: 'USDC', status: 'skipped', reason: 'zero' };
 
   if (!dryRun) await ensureFloat(owner, c, walletId);

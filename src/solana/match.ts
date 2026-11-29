@@ -14,23 +14,17 @@ function noiseLamports(priceMicro?: bigint): bigint {
   return v < NOISE_FLOOR ? NOISE_FLOOR : v;
 }
 
-type TokenBal = { mint: string; owner?: string; uiTokenAmount: { amount: string } };
-
 export type Match = { asset: 'USDC' | 'SOL'; qty: bigint };
 
 export function matchDeposit(tx: any, depositAddr: string, priceMicro?: bigint): Match | null {
   const meta = tx?.meta;
   if (!meta || meta.err) return null;
 
-  const pre: TokenBal[] = meta.preTokenBalances ?? [];
-  const post: TokenBal[] = meta.postTokenBalances ?? [];
-
-  for (const p of post) {
-    if (p.mint !== USDC_MINT || p.owner !== depositAddr) continue;
-    const before = pre.find((q) => q.owner === depositAddr && q.mint === USDC_MINT);
-    const delta = BigInt(p.uiTokenAmount.amount) - BigInt(before?.uiTokenAmount.amount ?? '0');
-    if (delta > 0n) return { asset: 'USDC', qty: delta };
-  }
+  /* Sum every token account the owner holds for the mint. A transfer can land in
+     any of them, and the balance lists are ordered by account rather than by
+     which one moved, so pairing them by index mis-credits a multi-account owner. */
+  const usdcDelta = ownerTokenDelta(meta, depositAddr, USDC_MINT);
+  if (usdcDelta > 0n) return { asset: 'USDC', qty: usdcDelta };
 
   const keys: string[] = (tx.transaction?.message?.accountKeys ?? []).map((k: any) =>
     typeof k === 'string' ? k : k.pubkey,
