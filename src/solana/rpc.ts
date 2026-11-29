@@ -3,6 +3,8 @@ import { env } from '../env.js';
 // One shared serialized queue: poll, recon and sweeps all go through it, so they
 // cannot burst past the provider rate limit at the same instant.
 const MIN_GAP_MS = 220;
+/** Hard ceiling on one request, so a dead socket cannot pin the shared queue. */
+const REQUEST_TIMEOUT_MS = 15_000;
 let lastCall = 0;
 let chain: Promise<unknown> = Promise.resolve();
 
@@ -28,6 +30,7 @@ async function call(method: string, params: unknown[]): Promise<any> {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       }),
     );
 

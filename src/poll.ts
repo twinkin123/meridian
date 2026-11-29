@@ -1,4 +1,4 @@
-﻿import { pool } from './db.js';
+import { pool } from './db.js';
 import { getSigs } from './solana/rpc.js';
 import { processSig } from './http/routes/webhooks.js';
 import { getAssociatedTokenAddress } from '@solana/spl-token';
@@ -9,7 +9,10 @@ import { USDC_MINT } from './solana/match.js';
 // Ordering is nulls-first, so new addresses are covered before old ones repeat.
 const SLICE = 100;
 const PER_ADDRESS = 100;
+/** A pass older than this is presumed hung and may be overlapped. */
+const MAX_PASS_MS = 5 * 60 * 1000;
 let busy = false;
+let busySince = 0;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -82,8 +85,9 @@ export async function pollOne(userId: string): Promise<number> {
 }
 
 export async function pollDeposits(): Promise<void> {
-  if (busy) return;
+  if (busy && Date.now() - busySince < MAX_PASS_MS) return;
   busy = true;
+  busySince = Date.now();
 
   let hits = 0;
   try {
