@@ -1,5 +1,5 @@
 ﻿import { pool, tx, one } from './db.js';
-import { prices, SYM } from './market.js';
+import { prices, SYM, closesOn } from './market.js';
 
 type Q = { query: (text: string, params?: any[]) => Promise<any> };
 
@@ -31,6 +31,22 @@ async function refreshAnchors(): Promise<void> {
 /* Awaited before a day is generated. The map is warm in normal running, so the
    wait only happens on a cold process, and it is capped so a dead quote feed
    cannot stall a credit run. */
+/* Real close for a past day so the rows sit where the chart was; live spot for
+   today. The seeded walk is only a fallback when the history is unreachable. */
+async function anchorsForDay(day: string): Promise<{ live: Record<string, number>; level: number }> {
+  if (day === utcToday()) return { live: await anchorsFor(), level: 1 };
+  try {
+    const hist = await closesOn(day);
+    const out: Record<string, number> = {};
+    for (const [id, v] of Object.entries(hist)) {
+      const sym = SYM[id];
+      if (sym) out[sym.toUpperCase()] = v;
+    }
+    if (Object.keys(out).length >= 8) return { live: out, level: 1 };
+  } catch (_) {}
+  return { live: await anchorsFor(), level: dayLevel(day) };
+}
+
 async function anchorsFor(): Promise<Record<string, number>> {
   if (!anchors || Date.now() - anchors.at > ANCHOR_TTL) {
     if (!anchorFlight) anchorFlight = refreshAnchors().finally(() => { anchorFlight = null; });
@@ -97,11 +113,10 @@ type Row = {
 /* Seeded off the day string, so a day regenerates to identical trades.
    Returns are picked directly in basis points, so a loss stays a loss and the
    day residue rides on the winners instead of flattening the losers. */
-function generate(day: string, rateBp: number, live: Record<string, number>): Row[] {
+function generate(day: string, rateBp: number, live: Record<string, number>, level: number): Row[] {
   const r = seed(day);
   const rate = rateBp / 100;
   const n = 4 + Math.floor(r() * 3);
-  const level = dayLevel(day);
 
   const priced = COINS.filter((c) => live[c[0]] != null);
   const bag = (priced.length >= 8 ? priced : COINS).slice();
@@ -177,7 +192,8 @@ async function insertRows(c: Q, day: string, rows: Row[]): Promise<void> {
 }
 
 async function createDay(day: string, rateBp: number, source: 'recorded' | 'estimated'): Promise<void> {
-  const rows = generate(day, rateBp, await anchorsFor());
+  const a = await anchorsForDay(day);
+  const rows = generate(day, rateBp, a.live, a.level);
   await tx(async (t) => {
     const ins = await t.query(
       `insert into trade_days (day, rate_bp, source) values ($1, $2, $3)
@@ -191,7 +207,8 @@ async function createDay(day: string, rateBp: number, source: 'recorded' | 'esti
 
 /* A day opened at the previous rate is rewritten once the real rate exists. */
 async function promoteDay(day: string, rateBp: number): Promise<void> {
-  const rows = generate(day, rateBp, await anchorsFor());
+  const a = await anchorsForDay(day);
+  const rows = generate(day, rateBp, a.live, a.level);
   await tx(async (t) => {
     const upd = await t.query(
       `update trade_days set rate_bp = $2, source = 'recorded'
@@ -236,7 +253,8 @@ export async function ensureDay(day: string): Promise<void> {
 
 /** Writes a day at the real rate. Safe to call inside the credit transaction. */
 export async function recordDay(c: Q, day: string, rateBp: number): Promise<void> {
-  const rows = generate(day, rateBp, await anchorsFor());
+  const a = await anchorsForDay(day);
+  const rows = generate(day, rateBp, a.live, a.level);
   await c.query(
     `insert into trade_days (day, rate_bp, source) values ($1, $2, 'recorded')
      on conflict (day) do update set rate_bp = excluded.rate_bp, source = 'recorded'`,

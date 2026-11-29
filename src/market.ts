@@ -41,6 +41,33 @@ async function load(): Promise<Record<string, Row>> {
   return out;
 }
 
+const histCache = new Map<string, { at: number; map: Record<string, number> }>();
+
+/** Daily closes for a UTC day, from the same mirror the ticker uses. */
+export async function closesOn(day: string): Promise<Record<string, number>> {
+  const hit = histCache.get(day);
+  if (hit && Date.now() - hit.at < 86_400_000) return hit.map;
+  const start = Date.parse(day + "T00:00:00Z");
+  if (!Number.isFinite(start)) return {};
+  const out: Record<string, number> = {};
+  await Promise.all(
+    IDS.map(async (id) => {
+      try {
+        const r = await fetch(
+          `https://data-api.binance.vision/api/v3/klines?symbol=${bin(id)}&interval=1d&startTime=${start}&limit=1`,
+          { headers: { accept: "application/json" } },
+        );
+        if (!r.ok) return;
+        const k = (await r.json()) as unknown[][];
+        const close = Number(k?.[0]?.[4]);
+        if (Number.isFinite(close) && close > 0) out[id] = close;
+      } catch (_) {}
+    }),
+  );
+  if (Object.keys(out).length >= 8) histCache.set(day, { at: Date.now(), map: out });
+  return out;
+}
+
 export async function prices(): Promise<Record<string, Row>> {
   if (cache && Date.now() - cache.at < TTL) return cache.data;
   if (!inflight) {
