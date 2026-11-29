@@ -41,26 +41,33 @@ async function load(): Promise<Record<string, Row>> {
   return out;
 }
 
-const histCache = new Map<string, { at: number; map: Record<string, number> }>();
+type Bar = { h: number; l: number; c: number };
+const histCache = new Map<string, { at: number; map: Record<string, Bar[]> }>();
 
-/** Daily closes for a UTC day, from the same mirror the ticker uses. */
-export async function closesOn(day: string): Promise<Record<string, number>> {
+/** Hourly candles for a UTC day, so a row can be priced at its own timestamp. */
+export async function candlesOn(day: string): Promise<Record<string, Bar[]>> {
   const hit = histCache.get(day);
-  if (hit && Date.now() - hit.at < 86_400_000) return hit.map;
+  if (hit && Date.now() - hit.at < 3_600_000) return hit.map;
   const start = Date.parse(day + "T00:00:00Z");
   if (!Number.isFinite(start)) return {};
-  const out: Record<string, number> = {};
+  const out: Record<string, Bar[]> = {};
   await Promise.all(
     IDS.map(async (id) => {
       try {
         const r = await fetch(
-          `https://data-api.binance.vision/api/v3/klines?symbol=${bin(id)}&interval=1d&startTime=${start}&limit=1`,
+          `https://data-api.binance.vision/api/v3/klines?symbol=${bin(id)}&interval=1h&startTime=${start}&limit=24`,
           { headers: { accept: "application/json" } },
         );
         if (!r.ok) return;
         const k = (await r.json()) as unknown[][];
-        const close = Number(k?.[0]?.[4]);
-        if (Number.isFinite(close) && close > 0) out[id] = close;
+        const bars: Bar[] = [];
+        for (const row of k) {
+          const h = Number(row[2]);
+          const l = Number(row[3]);
+          const c = Number(row[4]);
+          if (Number.isFinite(h) && Number.isFinite(l) && Number.isFinite(c) && c > 0) bars.push({ h, l, c });
+        }
+        if (bars.length) out[id] = bars;
       } catch (_) {}
     }),
   );

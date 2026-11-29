@@ -1,5 +1,5 @@
 ﻿import { pool, tx, one } from './db.js';
-import { prices, SYM, closesOn } from './market.js';
+import { prices, SYM, candlesOn } from './market.js';
 
 type Q = { query: (text: string, params?: any[]) => Promise<any> };
 
@@ -31,20 +31,26 @@ async function refreshAnchors(): Promise<void> {
 /* Awaited before a day is generated. The map is warm in normal running, so the
    wait only happens on a cold process, and it is capped so a dead quote feed
    cannot stall a credit run. */
-/* Real close for a past day so the rows sit where the chart was; live spot for
-   today. The seeded walk is only a fallback when the history is unreachable. */
-async function anchorsForDay(day: string): Promise<{ live: Record<string, number>; level: number }> {
-  if (day === utcToday()) return { live: await anchorsFor(), level: 1 };
+/* Hourly candles for the day, so an entry lands where price actually was at the
+   trade timestamp. The seeded walk is only a fallback when history fails. */
+async function anchorsForDay(day: string): Promise<Record<string, Candle[]>> {
   try {
-    const hist = await closesOn(day);
-    const out: Record<string, number> = {};
-    for (const [id, v] of Object.entries(hist)) {
+    const bars = await candlesOn(day);
+    const book: Record<string, Candle[]> = {};
+    for (const [id, arr] of Object.entries(bars)) {
       const sym = SYM[id];
-      if (sym) out[sym.toUpperCase()] = v;
+      if (sym && arr.length) book[sym.toUpperCase()] = arr;
     }
-    if (Object.keys(out).length >= 8) return { live: out, level: 1 };
+    if (Object.keys(book).length >= 8) return book;
   } catch (_) {}
-  return { live: await anchorsFor(), level: dayLevel(day) };
+  const live = await anchorsFor();
+  const level = day === utcToday() ? 1 : dayLevel(day);
+  const book: Record<string, Candle[]> = {};
+  for (const [sym, px] of Object.entries(live)) {
+    const p = px * level;
+    book[sym] = [{ h: p * 1.01, l: p * 0.99, c: p }];
+  }
+  return book;
 }
 
 async function anchorsFor(): Promise<Record<string, number>> {
@@ -100,6 +106,8 @@ function dayLevel(day: string): number {
   return f;
 }
 
+type Candle = { h: number; l: number; c: number };
+
 type Row = {
   symbol: string;
   side: 'long' | 'short';
@@ -113,18 +121,24 @@ type Row = {
 /* Seeded off the day string, so a day regenerates to identical trades.
    Returns are picked directly in basis points, so a loss stays a loss and the
    day residue rides on the winners instead of flattening the losers. */
-function generate(day: string, rateBp: number, live: Record<string, number>, level: number): Row[] {
+function generate(day: string, rateBp: number, book: Record<string, Candle[]>): Row[] {
   const r = seed(day);
   const rate = rateBp / 100;
   const n = 4 + Math.floor(r() * 3);
 
-  const priced = COINS.filter((c) => live[c[0]] != null);
-  const bag = (priced.length >= 8 ? priced : COINS).slice();
-  const picks: Array<[string, number]> = [];
-  for (let i = 0; i < n; i++) {
-    const p = bag.splice(Math.floor(r() * bag.length), 1)[0]!;
-    picks.push([p[0], (live[p[0]] ?? p[1]) * level]);
+  const price: Record<string, number> = {};
+  for (const [sym, arr] of Object.entries(book)) price[sym] = arr[arr.length - 1]!.c;
+  for (const c of COINS) if (price[c[0]] == null) price[c[0]] = c[1];
+
+  /* Majors are weighted threefold so the book looks like a real one. */
+  const MAJORS = ["BTC", "ETH", "SOL"];
+  const bag: string[] = [];
+  for (const sym of Object.keys(price)) {
+    bag.push(sym);
+    if (MAJORS.includes(sym)) bag.push(sym, sym);
   }
+  const picks: string[] = [];
+  for (let i = 0; i < n; i++) picks.push(bag.splice(Math.floor(r() * bag.length), 1)[0]!);
 
   /* Targets are sized in basis points after scaling, so a loser stays a genuine
      loser instead of being flattened by the day scale factor. */
@@ -155,16 +169,34 @@ function generate(day: string, rateBp: number, live: Record<string, number>, lev
   const closes: number[] = [];
   const shorts: boolean[] = [];
   const times: Array<{ t0: number; t1: number }> = [];
+  /* Today cannot hold a trade later than the clock, so its times stop at now. */
+  const nowMin = day === utcToday()
+    ? Math.max(40, new Date().getUTCHours() * 60 + new Date().getUTCMinutes())
+    : 1439;
   for (let i = 0; i < n; i++) {
-    opens[i] = r4(picks[i]![1] * (0.997 + r() * 0.006));
-    shorts[i] = r() < 0.5;
-    closes[i] = r4(shorts[i] ? opens[i]! * (1 - actuals[i]! / 100) : opens[i]! * (1 + actuals[i]! / 100));
-    const t0 = Math.floor(r() * 1300);
-    times[i] = { t0, t1: Math.min(1439, t0 + 10 + Math.floor(r() * 70)) };
+    const px = price[picks[i]!]!;
+    const cds = book[picks[i]!] ?? [{ h: px * 1.01, l: px * 0.99, c: px }];
+    const span = Math.max(1, nowMin - 40);
+    const t0 = 5 + Math.floor(r() * span);
+    const t1 = Math.min(nowMin, t0 + 10 + Math.floor(r() * 90));
+    times[i] = { t0, t1 };
+    const cd = cds[Math.min(cds.length - 1, Math.floor((t0 / 1440) * cds.length))]!;
+    const lo = Math.min(cd.l, cd.h);
+    const hi = Math.max(cd.l, cd.h);
+    let o = cd.c * (0.9985 + r() * 0.003);
+    if (o < lo) o = lo;
+    if (o > hi) o = hi;
+    opens[i] = r4(o);
+    shorts[i] = r() >= 0.62;
+    const raw = shorts[i] ? opens[i]! * (1 - actuals[i]! / 100) : opens[i]! * (1 + actuals[i]! / 100);
+    let dlo = Infinity;
+    let dhi = -Infinity;
+    for (const c of cds) { if (c.l < dlo) dlo = c.l; if (c.h > dhi) dhi = c.h; }
+    closes[i] = r4(Math.max(dlo, Math.min(dhi, raw)));
   }
 
   const rows: Row[] = picks.map((c, i) => ({
-    symbol: c[0],
+    symbol: c,
     side: shorts[i] ? 'short' : 'long',
     open: opens[i]!,
     close: closes[i]!,
@@ -192,8 +224,7 @@ async function insertRows(c: Q, day: string, rows: Row[]): Promise<void> {
 }
 
 async function createDay(day: string, rateBp: number, source: 'recorded' | 'estimated'): Promise<void> {
-  const a = await anchorsForDay(day);
-  const rows = generate(day, rateBp, a.live, a.level);
+  const rows = generate(day, rateBp, await anchorsForDay(day));
   await tx(async (t) => {
     const ins = await t.query(
       `insert into trade_days (day, rate_bp, source) values ($1, $2, $3)
@@ -207,8 +238,7 @@ async function createDay(day: string, rateBp: number, source: 'recorded' | 'esti
 
 /* A day opened at the previous rate is rewritten once the real rate exists. */
 async function promoteDay(day: string, rateBp: number): Promise<void> {
-  const a = await anchorsForDay(day);
-  const rows = generate(day, rateBp, a.live, a.level);
+  const rows = generate(day, rateBp, await anchorsForDay(day));
   await tx(async (t) => {
     const upd = await t.query(
       `update trade_days set rate_bp = $2, source = 'recorded'
@@ -253,8 +283,7 @@ export async function ensureDay(day: string): Promise<void> {
 
 /** Writes a day at the real rate. Safe to call inside the credit transaction. */
 export async function recordDay(c: Q, day: string, rateBp: number): Promise<void> {
-  const a = await anchorsForDay(day);
-  const rows = generate(day, rateBp, a.live, a.level);
+  const rows = generate(day, rateBp, await anchorsForDay(day));
   await c.query(
     `insert into trade_days (day, rate_bp, source) values ($1, $2, 'recorded')
      on conflict (day) do update set rate_bp = excluded.rate_bp, source = 'recorded'`,
