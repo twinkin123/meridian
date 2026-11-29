@@ -208,7 +208,7 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     if (e < loB[i]!) e = loB[i]!;
     if (e > hiB[i]!) e = hiB[i]!;
     closes[i] = r4(e);
-    retBp[i] = Math.round(((shorts[i] ? -1 : 1) * (closes[i]! / opens[i]! - 1)) * 100);
+    retBp[i] = Math.round(((shorts[i] ? -1 : 1) * (closes[i]! / opens[i]! - 1)) * 10000);
     const t1 = Math.min(nowMin, Math.max(t0 + 10, iB * 60 + Math.floor(r() * 55)));
     times[i] = { t0, t1 };
   }
@@ -239,7 +239,7 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
       } else {
         closes[i] = nx;
       }
-      const nb = Math.round(((shorts[i] ? -1 : 1) * (closes[i]! / opens[i]! - 1)) * 100);
+      const nb = Math.round(((shorts[i] ? -1 : 1) * (closes[i]! / opens[i]! - 1)) * 10000);
       if (nb !== retBp[i]) { resid += retBp[i]! - nb; retBp[i] = nb; }
       moved = true;
     }
