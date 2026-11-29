@@ -402,6 +402,7 @@ const USER_SORTS: Record<string, string> = {
   created_at: 'u.created_at', email: 'u.email', available: 'available',
   reserve: 'reserve', locked: 'locked', deposited: 'dep_usd',
   withdrawn: 'wd_usd', lifetime: 'life_usd', referred: 'ref_usd', last_polled_at: 'u.last_polled_at',
+  lifetime_stake: 'stake_life_usd',
 };
 
 function tempPassword(): string {
@@ -439,6 +440,11 @@ adminRouter.get('/users', async (req, res) => {
       select user_id, count(*)::int stake_n
         from deposits where source = 'stake' and released_at is null group by user_id
     ) st on st.user_id = u.id
+
+    left join (
+      select user_id, count(*)::int stake_life_n, coalesce(sum(usd_at_det), 0) stake_life_usd
+        from deposits where source = 'stake' group by user_id
+    ) sl on sl.user_id = u.id
     left join (
       select user_id, count(*)::int dep_n, coalesce(sum(usd_at_det), 0) dep_usd
         from deposits where source = 'onchain' group by user_id
@@ -476,7 +482,7 @@ adminRouter.get('/users', async (req, res) => {
             coalesce(w.wd_n, 0) wd_n, coalesce(w.wd_usd, 0) wd_usd, coalesce(lf.life_usd, 0) life_usd, coalesce(rf.ref_n, 0) ref_n, coalesce(rf.ref_usd, 0) ref_usd,
             (select coalesce(sum(d3.usd_at_det), 0) from deposits d3
                join users r3 on r3.id = d3.user_id
-              where r3.referred_by = u.id and d3.source = 'stake') brought, coalesce(fd.funded, 0) funded, coalesce(st.stake_n, 0) stake_n,
+              where r3.referred_by = u.id and d3.source = 'stake') brought, coalesce(fd.funded, 0) funded, coalesce(st.stake_n, 0) stake_n, coalesce(sl.stake_life_usd, 0) stake_life_usd, coalesce(sl.stake_life_n, 0) stake_life_n,
             (select count(*)::int from sessions s where s.user_id = u.id
               and s.revoked_at is null and s.expires_at > now()) live_sessions
        ${base}
