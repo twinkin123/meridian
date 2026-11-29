@@ -177,6 +177,8 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
   const hiA: number[] = [];
   const loB: number[] = [];
   const hiB: number[] = [];
+  const dLo: number[] = [];
+  const dHi: number[] = [];
   const times: Array<{ t0: number; t1: number }> = [];
   /* Today cannot hold a trade later than the clock, so its times stop at now. */
   const nowMin = day === utcToday()
@@ -186,6 +188,10 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     const px = price[picks[i]!]!;
     const cds = book[picks[i]!] ?? [{ h: px * 1.01, l: px * 0.99, c: px }];
     const last = cds.length - 1;
+    let dlo2 = Infinity;
+    let dhi2 = -Infinity;
+    for (const c of cds) { if (c.l < dlo2) dlo2 = c.l; if (c.h > dhi2) dhi2 = c.h; }
+    dLo[i] = dlo2; dHi[i] = dhi2;
     const span = Math.max(1, nowMin - 40);
     const t0 = 5 + Math.floor(r() * span);
     const iA = Math.min(last, Math.floor((t0 / 1440) * cds.length));
@@ -244,19 +250,30 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
       moved = true;
     }
     if (!moved) {
-      /* Everything is pinned at a candle wall. The leftover is spread one bp at a
-         time across the whole book, so no single trade carries it. */
-      let j = 0;
-      let passes = 0;
-      while (resid !== 0 && passes < 4000) {
-        passes++;
-        const i = spin[j % spin.length]!;
-        j++;
-        const s2 = resid > 0 ? 1 : -1;
-        retBp[i] = retBp[i]! + s2;
-        resid -= s2;
+      /* Only rows with room left inside the day own range take the leftover, so a
+         forced close never leaves the range the day actually traded. */
+      let progress = true;
+      while (resid !== 0 && progress) {
+        progress = false;
+        for (const i of spin) {
+          if (resid === 0) break;
+          const s2 = resid > 0 ? 1 : -1;
+          const fd = shorts[i] ? -1 : 1;
+          const next = retBp[i]! + s2;
+          const px = opens[i]! * (1 + (fd * next) / 10000);
+          if (px > dHi[i]! || px < dLo[i]!) continue;
+          retBp[i] = next;
+          resid -= s2;
+          closes[i] = r4(px);
+          progress = true;
+        }
+      }
+      if (resid !== 0) {
+        const i = spin[0]!;
+        retBp[i] = retBp[i]! + resid;
         const fd = shorts[i] ? -1 : 1;
         closes[i] = r4(opens[i]! * (1 + (fd * retBp[i]!) / 10000));
+        resid = 0;
       }
       break;
     }
