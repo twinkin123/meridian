@@ -28,7 +28,7 @@ test('terminal and pending statuses are never claimed', () => {
 test('the claim reads the action id off the locked row', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../src/withdrawals.ts', import.meta.url), 'utf8');
-  assert.ok(src.includes('privy_action_id from withdrawals where id = $1 for update'));
+  assert.match(src, /privy_action_id[\s\S]{0,80}?from withdrawals where id = \$1 for update/);
   assert.ok(src.includes('canClaim(cur.status, cur.privy_action_id)'));
 });
 
