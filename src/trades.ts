@@ -157,10 +157,15 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
 
   /* Targets are drawn in basis points so a loser stays a loser and the winners
      carry the rate, instead of the residue flattening the losers. */
+  /* One row is always a loser, so no session reads as all winners. The rest lose
+     on a coin flip, and every loser is at least 25bp so it is visibly red. */
+  const forced = Math.floor(r() * n);
   const scale = Math.min(1.6, Math.max(0.6, rate / 2.08));
   const target: number[] = [];
   for (let i = 0; i < n; i++) {
-    target[i] = r() < 0.45
+    const roll = r();
+    const losing = i === forced || roll < 0.45;
+    target[i] = losing
       ? -Math.max(25, Math.round((60 + r() * 120) * scale))
       : Math.max(25, Math.round((30 + r() * 90) * scale));
   }
