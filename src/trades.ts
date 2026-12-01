@@ -10,7 +10,7 @@ const MAX_RATE_BP = 250;
    generator can never draw one even if the feed starts quoting one. */
 const STABLE = new Set(['USDC', 'USDT', 'DAI', 'FDUSD', 'TUSD']);
 
-const FLOOR_BP = 20;
+const FLOOR_BP = 15;
 const MIN_ROWS = 4;
 const MAX_ROWS = 6;
 const MAX_HOLD_MIN = 1439;
@@ -191,7 +191,7 @@ function swing(s: number[]): number {
 function generate(day: string, rateBp: number, book: Series, _live = true): Row[] {
   const r = seed(day);
   const dayBp = Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, Math.round(rateBp)));
-  const cap = Math.max(60, Math.round(dayBp));
+  const cap = Math.max(60, Math.round(dayBp * 0.75));
 
   const pool = Object.keys(book)
     .filter((s) => !STABLE.has(s) && (book[s] ?? []).some((v) => v > 0))
