@@ -4,7 +4,7 @@ import { prices, SYM, minutesOn } from './market.js';
 type Q = { query: (text: string, params?: any[]) => Promise<any> };
 
 const MIN_RATE_BP = 100;
-const MAX_RATE_BP = 250;
+const MAX_RATE_BP = 320;
 
 /* Stablecoins are cash, not a position. They are dropped at the book, so the
    generator can never draw one even if the feed starts quoting one. */
