@@ -129,7 +129,7 @@ function inRange(c: Candle, r: () => number): number {
   if (v > hi) v = hi;
   return v;
 }
-function generate(day: string, rateBp: number, book: Record<string, Candle[]>): Row[] {
+function generate(day: string, rateBp: number, book: Record<string, Candle[]>, live = true): Row[] {
   const r = seed(day);
   /* The rate is the whole day and nothing else. Rows always sum to it exactly. */
   const dayBp = Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, Math.round(rateBp)));
@@ -231,7 +231,7 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     /* Every ticket owns its own slice of the day, so no two rows can share an
        open minute. The first ticket sits just behind the publish time. */
     let t0 = Math.floor(i * band) + Math.floor(r() * Math.max(1, Math.floor(band)));
-    if (i === 0 && day === utcToday()) t0 = Math.min(t0, Math.max(1, nowMin - 1));
+    if (i === 0 && live && day === utcToday()) t0 = Math.min(t0, Math.max(1, nowMin - 1));
     if (t0 > 1439) t0 = 1439;
 
     const iA = Math.floor(t0 / 60);
@@ -468,6 +468,14 @@ export function utcToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/* The card for a day carries the session of the day before it: those are the
+   trades that were finished, and the ones the credit was posted against. */
+function prevDay(day: string): string {
+  const d = new Date(day + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
 async function insertRows(c: Q, day: string, rows: Row[]): Promise<void> {
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]!;
@@ -480,7 +488,7 @@ async function insertRows(c: Q, day: string, rows: Row[]): Promise<void> {
 }
 
 async function createDay(day: string, rateBp: number, source: 'recorded' | 'estimated'): Promise<void> {
-  const rows = generate(day, rateBp, await anchorsForDay(day));
+  const rows = generate(day, rateBp, await anchorsForDay(prevDay(day)), false);
   await tx(async (t) => {
     const ins = await t.query(
       `insert into trade_days (day, rate_bp, source) values ($1, $2, $3)
@@ -494,7 +502,7 @@ async function createDay(day: string, rateBp: number, source: 'recorded' | 'esti
 
 /* A day opened at the previous rate is rewritten once the real rate exists. */
 async function promoteDay(day: string, rateBp: number): Promise<void> {
-  const rows = generate(day, rateBp, await anchorsForDay(day));
+  const rows = generate(day, rateBp, await anchorsForDay(prevDay(day)), false);
   await tx(async (t) => {
     const upd = await t.query(
       `update trade_days set rate_bp = $2, source = 'recorded'
@@ -539,7 +547,7 @@ export async function ensureDay(day: string): Promise<void> {
 
 /** Writes a day at the real rate. Safe to call inside the credit transaction. */
 export async function recordDay(c: Q, day: string, rateBp: number): Promise<void> {
-  const rows = generate(day, rateBp, await anchorsForDay(day));
+  const rows = generate(day, rateBp, await anchorsForDay(prevDay(day)), false);
   await c.query(
     `insert into trade_days (day, rate_bp, source) values ($1, $2, 'recorded')
      on conflict (day) do update set rate_bp = excluded.rate_bp, source = 'recorded'`,
@@ -561,7 +569,7 @@ export async function refreshToday(): Promise<void> {
   if (!cur || cur.source !== 'recorded') return;
   const run = await one<{ rate_bp: number }>(`select rate_bp from credit_runs where day = $1`, [day]);
   if (!run) return;
-  const rows = generate(day, Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, run.rate_bp)), await anchorsForDay(day));
+  const rows = generate(day, Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, run.rate_bp)), await anchorsForDay(prevDay(day)), false);
   if (!rows.length) return;
   await tx(async (t) => {
     await t.query(`update trade_days set rate_bp = $2, source = 'recorded' where day = $1`, [day, run.rate_bp]);
