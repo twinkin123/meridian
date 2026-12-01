@@ -305,9 +305,18 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
   const exit: number[] = [];
   const avail: Array<Map<number, number>> = [];
 
+  /* A card never reads one-sided. With four or more rows the first short and the
+     first long are guaranteed; the rest fall where they fall. */
+  const forceShort = n >= 4 ? Math.floor(r() * n) : -1;
+  let forceLong = n >= 4 ? Math.floor(r() * n) : -1;
+  while (n > 1 && forceLong === forceShort) forceLong = Math.floor(r() * n);
+
   for (let i = 0; i < n; i++) {
     const s = book[picks[i]!]!;
-    const dir = (target[i]! < 0 ? r() < 0.55 : r() < 0.62) ? -1 : 1;
+    const dir =
+      i === forceShort ? -1
+      : i === forceLong ? 1
+      : (target[i]! < 0 ? r() < 0.55 : r() < 0.62) ? -1 : 1;
     dirs[i] = dir;
     shorts[i] = dir < 0;
 
