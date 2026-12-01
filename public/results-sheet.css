@@ -15,6 +15,7 @@ body.tr-open{overflow:hidden}
 .res-title{font-size:15px;font-weight:600;line-height:1.3;color:#fff}
 .res-date{display:block;margin-top:3px;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:#8a8a99}
 .res-total{margin-left:auto;font-size:17px;font-weight:700;color:#2fd48a;white-space:nowrap}
+.res-right{margin-left:auto;text-align:right;flex:none}
 .res-total.dn{color:#f2665c}
 .res-nav{display:flex;gap:6px;flex:none}
 .res-nav button{width:26px;height:26px;border-radius:50%;border:1px solid #2a2a30;background:none;color:#c0c0cc;font-size:13px;cursor:pointer}
@@ -41,4 +42,4 @@ td.neg{color:#f2665c}
 
 /* session provenance under the card date */
 .res-src{display:block;margin-top:4px;font-size:11px;font-weight:400;letter-spacing:.01em;color:#8a8a99;text-transform:none;line-height:1.35}
-.res-sess{display:block;margin-top:2px;font-size:10.5px;font-weight:400;letter-spacing:.09em;color:#8a8a99;text-transform:uppercase}
+.res-sess{display:block;margin-top:2px;white-space:nowrap;font-size:10.5px;font-weight:400;letter-spacing:.09em;color:#8a8a99;text-transform:uppercase}
