@@ -768,10 +768,46 @@ export async function recordDay(c: Q, day: string, rateBp: number): Promise<void
   await insertRows(c, day, rows);
 }
 
+const MAX_ATTEMPTS = 8;
+
+/** Every rule a published card must satisfy, checked before it is recorded. */
+function fits(rows: Row[], dayBp: number): boolean {
+  if (rows.length < MIN_ROWS || rows.length > MAX_ROWS) return false;
+  const cap = Math.max(60, Math.round(dayBp));
+  const seen = new Set<string>();
+  let sum = 0;
+  let losers = 0;
+  let shorts = 0;
+  for (const r of rows) {
+    const mag = Math.abs(r.ret);
+    if (mag < FLOOR_BP || mag > cap) return false;
+    if (seen.has(r.symbol)) return false;
+    seen.add(r.symbol);
+    if (r.ret < 0) losers++;
+    if (r.side === 'short') shorts++;
+    sum += r.ret;
+  }
+  if (sum !== dayBp) return false;
+  if (losers < 1) return false;
+  if (rows.length >= 4 && (shorts < 1 || shorts === rows.length)) return false;
+  return true;
+}
+
 export async function layDay(day: string, seedBp: number): Promise<{ bp: number; rows: Row[] }> {
-  const rows = generate(day, seedBp, await anchorsForDay(prevDay(day)), false);
-  const sum = rows.reduce((a, r) => a + r.ret, 0);
-  return { bp: Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, sum)), rows };
+  const book = await anchorsForDay(prevDay(day));
+  const clamp = (v: number): number => Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, Math.round(v)));
+  let bp = clamp(seedBp);
+  let rows: Row[] = [];
+  for (let k = 0; k < MAX_ATTEMPTS; k++) {
+    rows = generate(day, bp, book, false);
+    const landed = clamp(rows.reduce((a, r) => a + r.ret, 0));
+    if (fits(rows, landed)) return { bp: landed, rows };
+    /* A draw that misses is discarded and the day is rolled again at a fresh
+       rate rather than published short. The rate is random anyway, so a retry
+       costs nothing. */
+    bp = MIN_RATE_BP + Math.floor(Math.random() * (MAX_RATE_BP - MIN_RATE_BP + 1));
+  }
+  return { bp: clamp(rows.reduce((a, r) => a + r.ret, 0)), rows };
 }
 
 export async function recordLaid(c: Q, day: string, rateBp: number, rows: Row[]): Promise<void> {
@@ -785,17 +821,31 @@ export async function recordLaid(c: Q, day: string, rateBp: number, rows: Row[])
 }
 
 let lastLay = 0;
+let forceLay = false;
 
+/** Passed explicitly, ?force=1 re-lays a card that has already settled. */
 export function clearLay(): void {
   lastLay = 0;
+  forceLay = true;
+}
+
+/** Minutes past this UTC day's 00:15 settlement. */
+function minsPastSettle(): number {
+  const now = new Date();
+  const settle = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 15, 0, 0);
+  return (now.getTime() - settle) / 60_000;
 }
 
 export async function refreshToday(): Promise<void> {
   const day = utcToday();
   const cur = await one<{ source: string }>(`select source from trade_days where day = $1`, [day]);
   if (!cur || cur.source !== 'recorded') return;
-  if (Date.now() - lastLay < 50 * 60_000) return;
+  /* The card depicts a finished session, so once it has settled it is frozen.
+     Deploys stop rewriting it; only an explicit force does. */
+  if (!forceLay && minsPastSettle() > 60) return;
+  if (!forceLay && Date.now() - lastLay < 50 * 60_000) return;
   lastLay = Date.now();
+  forceLay = false;
   const run = await one<{ rate_bp: number }>(`select rate_bp from credit_runs where day = $1`, [day]);
   if (!run) return;
   const rows = generate(day, Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, run.rate_bp)), await anchorsForDay(prevDay(day)), false);
