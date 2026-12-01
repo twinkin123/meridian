@@ -38,6 +38,7 @@
     var d = days[i];
     if (!d){ body.innerHTML = '<div class="res-empty">No session recorded yet.</div>'; return; }
     var day = new Date(d.day + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    var srcDay = new Date(new Date(d.day + 'T00:00:00Z').getTime() - 86400000).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
     var all = d.rows || [];
 
     var sum = 0;
@@ -51,7 +52,9 @@
         + '<td>' + hhmm(Number(x.opened)) + '</td><td>' + hhmm(Number(x.closed)) + '</td>'
         + '<td class="' + (v >= 0 ? 'pos' : 'neg') + '">' + (v >= 0 ? '+' : '') + v.toFixed(2) + '%</td></tr>';
     }).join('');
-    body.innerHTML = '<div class="res-head"><div><div class="res-title">Trade results<div class="res-date">' + day + '</div></div></div>'
+    body.innerHTML = '<div class="res-head"><div><div class="res-title">Trade results<div class="res-date">' + day + '</div>'
+      + '<div class="res-src">Derived from the previous day\'s session</div>'
+      + '<div class="res-sess">Session: ' + srcDay + '</div></div></div>'
       + '<div class="res-total' + (pct != null && pct < 0 ? ' dn' : '') + '">' + tot + '</div>'
       + '<div class="res-nav"><button type="button" data-o="1"' + (i >= days.length - 1 ? ' disabled' : '') + '>&lt;</button>'
       + '<button type="button" data-o="-1"' + (i <= 0 ? ' disabled' : '') + '>&gt;</button></div></div>'
