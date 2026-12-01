@@ -6,7 +6,6 @@
 
   var ASSETS = [
     ['SOL','Solana','solana','#14F195'],
-    ['USDC','USD Coin','usd-coin','#2775CA'],
     ['BTC','Bitcoin','bitcoin','#F7931A'],
     ['ETH','Ethereum','ethereum','#627EEA'],
     ['JUP','Jupiter','jupiter-exchange-solana','#C7F284'],

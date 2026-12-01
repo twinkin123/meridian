@@ -161,3 +161,45 @@ market.get('/logo/:sym', async (req, res) => {
     res.status(502).end();
   }
 });
+
+/** Minute closes for a UTC day, indexed by minute of day (0 = 00:00 UTC).
+    Binance caps a klines page at 1000 rows, so the day is read in two pages. */
+const minCache = new Map<string, { at: number; map: Record<string, number[]> }>();
+
+export async function minutesOn(day: string): Promise<Record<string, number[]>> {
+  const hit = minCache.get(day);
+  const ttl = day === new Date().toISOString().slice(0, 10) ? 60_000 : 3_600_000;
+  if (hit && Date.now() - hit.at < ttl) return hit.map;
+  const start = Date.parse(day + "T00:00:00Z");
+  if (!Number.isFinite(start)) return {};
+  const out: Record<string, number[]> = {};
+  await Promise.all(
+    IDS.map(async (id) => {
+      const arr = new Array<number>(1440).fill(0);
+      let got = 0;
+      try {
+        const pages: Array<[number, number]> = [[start, 1000], [start + 1000 * 60_000, 500]];
+        for (const [from, limit] of pages) {
+          const r = await fetch(
+            `https://data-api.binance.vision/api/v3/klines?symbol=${bin(id)}&interval=1m&startTime=${from}&limit=${limit}`,
+            { headers: { accept: "application/json" } },
+          );
+          if (!r.ok) continue;
+          const k = (await r.json()) as unknown[][];
+          for (const row of k) {
+            const t = Number(row[0]);
+            const c = Number(row[4]);
+            if (!Number.isFinite(t) || !Number.isFinite(c) || c <= 0) continue;
+            const m = Math.round((t - start) / 60_000);
+            if (m < 0 || m > 1439) continue;
+            arr[m] = c;
+            got++;
+          }
+        }
+        if (got) out[id] = arr;
+      } catch (_) {}
+    }),
+  );
+  if (Object.keys(out).length >= 8) minCache.set(day, { at: Date.now(), map: out });
+  return out;
+}
