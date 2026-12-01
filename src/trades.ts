@@ -401,7 +401,6 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     let wantBp = retBp[i]!;
     if (Math.abs(wantBp) < 40) wantBp = sg * 40;
     if (Math.abs(wantBp) > cap) wantBp = sg * cap;
-    if (wantBp === retBp[i]) continue;
     let px = r4(opens[i]! * (1 + (dir * wantBp) / 10000));
     if (px > hiB[i]!) px = hiB[i]!;
     if (px < loB[i]!) px = loB[i]!;
