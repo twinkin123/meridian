@@ -12,7 +12,7 @@ const STABLE = new Set(['USDC', 'USDT', 'DAI', 'FDUSD', 'TUSD']);
 
 const FLOOR_BP = 15;
 const MIN_ROWS = 4;
-const MAX_ROWS = 6;
+const MAX_ROWS = 7;
 const MAX_HOLD_MIN = 1439;
 
 const MIN_HOLD_MIN = 40;
@@ -218,6 +218,12 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
   }
   const picks: string[] = [];
   for (let i = 0; i < n; i++) {
+    /* Stripping a pick removes its spare copies too, so the bag can empty before
+       n is reached. Refill from anything not already drawn; never repeat. */
+    if (!bag.length) {
+      for (const [s] of pool) if (!picks.includes(s)) bag.push(s);
+      if (!bag.length) break;
+    }
     const s = bag.splice(Math.floor(r() * bag.length), 1)[0]!;
     picks.push(s);
     for (let j = bag.length - 1; j >= 0; j--) if (bag[j] === s) bag.splice(j, 1);

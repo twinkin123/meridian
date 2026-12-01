@@ -46,6 +46,8 @@ A.push(['no stablecoin', laid.rows.every((r) => !['USDC','USDT','DAI'].includes(
 A.push(['holds >= 40 min', laid.rows.every((r) => r.closed >= r.opened + 40), '']);
 A.push(['holds <= 24h', laid.rows.every((r) => r.closed - r.opened <= 1439), '']);
 A.push(['at least one loser', laid.rows.some((r) => r.ret < 0), String(laid.rows.filter((r) => r.ret < 0).length)]);
+A.push(['4-7 rows', laid.rows.length >= 4 && laid.rows.length <= 7, laid.rows.length + ' rows']);
+A.push(['no repeated ticker', new Set(laid.rows.map((r) => r.symbol)).size === laid.rows.length]);
 A.push(['rows within 10..cap+10', laid.rows.every((r) => Math.abs(r.ret) >= 10 && Math.abs(r.ret) <= cap + 10), 'cap ' + cap]);
 A.push(['deterministic', JSON.stringify((await layDay(day, want)).rows) === JSON.stringify(laid.rows), '']);
 
