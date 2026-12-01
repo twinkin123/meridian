@@ -191,7 +191,7 @@ function swing(s: number[]): number {
 function generate(day: string, rateBp: number, book: Series, _live = true): Row[] {
   const r = seed(day);
   const dayBp = Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, Math.round(rateBp)));
-  const cap = Math.max(60, Math.round(dayBp * 0.75));
+  const cap = Math.max(60, Math.round(dayBp));
 
   const pool = Object.keys(book)
     .filter((s) => !STABLE.has(s) && (book[s] ?? []).some((v) => v > 0))
@@ -241,6 +241,16 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     }
   }
 
+  /* A row can only be pushed as far as its coin actually moved. Using the day
+     cap alone lets water-fill set targets the coin cannot reach, and the card
+     then undershoots with no headroom left anywhere. */
+  const sw = new Map(pool);
+  const pcaps: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const mv = sw.get(picks[i]!) ?? cap;
+    pcaps[i] = Math.max(FLOOR_BP, Math.min(cap, Math.round(mv)));
+  }
+
   const forced = Math.floor(r() * n);
   const scale = Math.min(1.6, Math.max(0.6, dayBp / 208));
   const target: number[] = [];
@@ -252,8 +262,31 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
   }
 
   for (let i = 0; i < n; i++) {
-    if (target[i]! > cap) target[i] = cap;
-    if (target[i]! < -cap) target[i] = -cap;
+    if (target[i]! > pcaps[i]!) target[i] = pcaps[i]!;
+    if (target[i]! < -pcaps[i]!) target[i] = -pcaps[i]!;
+  }
+
+  /* The targets are water-filled so they already sum to the day. Settle then
+     corrects the small drift the real levels introduce instead of hauling the
+     whole gap itself. The cap guarantees the day is reachable: n * 0.75 * day
+     is always more than the day. */
+  let delta = dayBp - target.reduce((x, y) => x + y, 0);
+  for (let pass = 0; pass < 3 && delta !== 0; pass++) {
+    const up = delta > 0;
+    for (let i = 0; i < n && delta !== 0; i++) {
+      const room = up ? pcaps[i]! - target[i]! : target[i]! + pcaps[i]!;
+      if (room <= 0) continue;
+      const take = Math.min(room, Math.abs(delta));
+      target[i] = target[i]! + (up ? take : -take);
+      delta -= up ? take : -take;
+    }
+  }
+
+  /* Water-fill can land a target just under the floor. Lift it back and let the
+     settle absorb the difference. */
+  for (let i = 0; i < n; i++) {
+    if (Math.abs(target[i]!) >= FLOOR_BP) continue;
+    target[i] = (target[i]! < 0 ? -1 : 1) * FLOOR_BP;
   }
 
   const band = Math.floor(DAY_MIN / n);
@@ -294,7 +327,15 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
       /* A window that jumps straight past the target in one gap has no rungs to
          settle on, so a window that spans the target with real levels wins. */
       if (room >= FLOOR_BP && map.size >= 12) {
-        const score = Math.abs(room - Math.abs(target[i]!));
+        const want = Math.abs(target[i]!);
+        let near = Infinity;
+        for (const bp of map.keys()) {
+          const mag = Math.abs(bp);
+          if (mag < FLOOR_BP || mag > cap) continue;
+          const d = Math.abs(mag - want);
+          if (d < near) near = d;
+        }
+        const score = Math.abs(room - want) + (near === Infinity ? 60 : near);
         if (score < bestScore) {
           bestScore = score;
           bestT0 = t0;
@@ -318,7 +359,15 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
           bestMap = map;
         }
         if (room >= FLOOR_BP && map.size >= 12) {
-          const score = Math.abs(room - Math.abs(target[i]!));
+          const want = Math.abs(target[i]!);
+          let near = Infinity;
+          for (const bp of map.keys()) {
+            const mag = Math.abs(bp);
+            if (mag < FLOOR_BP || mag > cap) continue;
+            const d = Math.abs(mag - want);
+            if (d < near) near = d;
+          }
+          const score = Math.abs(room - want) + (near === Infinity ? 60 : near);
           if (score < bestScore) {
             bestScore = score;
             bestT0 = t0;
@@ -349,11 +398,11 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     avail[i] = lv;
 
     /* The exit is the level nearest the target, and never past the cap. */
-    const want = Math.min(cap, Math.max(FLOOR_BP, Math.abs(target[i]!)));
+    const want = Math.min(pcaps[i]!, Math.max(FLOOR_BP, Math.abs(target[i]!)));
     let m = -1;
     let best = Infinity;
     for (const [bp, mm] of lv) {
-      if (bp <= 0 || bp > cap) continue;
+      if (bp <= 0 || bp > pcaps[i]!) continue;
       const d = Math.abs(bp - want);
       if (d < best) {
         best = d;
@@ -362,7 +411,7 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     }
     if (m < 0) {
       let far = -Infinity;
-      for (const [bp, mm] of lv) if (bp > far && bp <= cap) { far = bp; m = mm; }
+      for (const [bp, mm] of lv) if (bp > far && bp <= pcaps[i]!) { far = bp; m = mm; }
     }
     if (m < 0) {
       let far = -Infinity;
@@ -383,7 +432,7 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     const out: number[][] = [];
     for (let i = 0; i < n; i++) {
       out[i] = [...avail[i]!.keys()]
-        .filter((v) => Math.abs(v) >= floor && Math.abs(v) <= cap)
+        .filter((v) => Math.abs(v) >= floor && Math.abs(v) <= pcaps[i]!)
         .sort((a, b) => a - b);
     }
     return out;
@@ -408,10 +457,19 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
      oscillate the way a single-row walk does. */
   const settle = (lad: number[][]): void => {
     const sets = lad.map((l) => new Set(l));
-    let need = dayBp - sum();
     let guard = 0;
-    while (need !== 0 && guard++ < 200) {
+    while (guard++ < 400) {
+      let need = dayBp - sum();
+      if (need === 0) return;
       let done = false;
+      /* One row lands the residual outright whenever its ladder holds that
+         level, which is the common case and cannot oscillate. */
+      for (let i = 0; i < n && !done; i++) {
+        const a = retBp[i]! + need;
+        if (!sets[i]!.has(a)) continue;
+        if (!apply(i, a)) continue;
+        done = true;
+      }
       for (let i = 0; i < n && !done; i++) {
         for (let j = 0; j < n && !done; j++) {
           if (i === j) continue;
@@ -435,9 +493,9 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
      no row is published as noise and none carries the session on its own. */
   const fit = (): void => {
     for (let i = 0; i < n; i++) {
-      if (Math.abs(retBp[i]!) >= FLOOR_BP && Math.abs(retBp[i]!) <= cap) continue;
+      if (Math.abs(retBp[i]!) >= FLOOR_BP && Math.abs(retBp[i]!) <= pcaps[i]!) continue;
       const side = retBp[i]! > 0 ? 1 : -1;
-      const goal = side * Math.max(FLOOR_BP, Math.min(cap, Math.abs(retBp[i]!)));
+      const goal = side * Math.max(FLOOR_BP, Math.min(pcaps[i]!, Math.abs(retBp[i]!)));
       let near = 0;
       let bestD = Infinity;
       for (const v of avail[i]!.keys()) {
@@ -456,10 +514,10 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
      coin printed a level that fits. */
   const lastResort = (): void => {
     for (let i = 0; i < n; i++) {
-      if (Math.abs(retBp[i]!) >= FLOOR_BP && Math.abs(retBp[i]!) <= cap) continue;
+      if (Math.abs(retBp[i]!) >= FLOOR_BP && Math.abs(retBp[i]!) <= pcaps[i]!) continue;
       const s = book[picks[i]!]!;
       const side = retBp[i]! > 0 ? 1 : -1;
-      const goal = side * Math.max(FLOOR_BP, Math.min(cap, Math.abs(retBp[i]!)));
+      const goal = side * Math.max(FLOOR_BP, Math.min(pcaps[i]!, Math.abs(retBp[i]!)));
       let bestM = -1;
       let bestD = Infinity;
       for (let m = entry[i]! + MIN_HOLD_MIN; m <= MAX_HOLD_MIN; m++) {
@@ -490,6 +548,7 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
       let near: number | null = null;
       for (const v of ladder[i]!) if (v <= -FLOOR_BP) near = v;
       if (near === null) for (const v of ladder[i]!) if (v < 0) near = v;
+      if (near === null) for (const v of avail[i]!.keys()) if (v < 0 && (near === null || v > near)) near = v;
       if (near === null) continue;
       const d = Math.abs(near + FLOOR_BP);
       if (d < bestD) {
@@ -499,6 +558,60 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
       }
     }
     if (pickI >= 0) apply(pickI, pickLv);
+  };
+
+  /* A settle can leave a row parked on a sub-floor print. Move it to the floor
+     and take the same amount off another row, so the total is untouched. */
+  const snapFloor = (): void => {
+    for (let i = 0; i < n; i++) {
+      const a = Math.abs(retBp[i]!);
+      if (a === 0 || a >= FLOOR_BP) continue;
+      const want = (retBp[i]! < 0 ? -1 : 1) * FLOOR_BP;
+      const shift = want - retBp[i]!;
+      for (let j = 0; j < n; j++) {
+        if (j === i) continue;
+        const to = retBp[j]! - shift;
+        if (Math.abs(to) < FLOOR_BP || Math.abs(to) > pcaps[j]!) continue;
+        if (!avail[j]!.has(to) || !avail[i]!.has(want)) continue;
+        if (!apply(i, want)) continue;
+        if (!apply(j, to)) continue;
+        break;
+      }
+    }
+  };
+
+  /* Both the total and the band are hard requirements, so the last step solves
+     them instead of repairing: a bounded sum search over each row's in-band
+     levels, nearest-to-target first, pruned to a window around the day. */
+  const exactSolve = (pinI = -1, pinV = 0): boolean => {
+    const cand: number[][] = [];
+    for (let i = 0; i < n; i++) {
+      if (i === pinI) { cand[i] = [pinV]; continue; }
+      const want = (target[i]! < 0 ? -1 : 1) * Math.min(pcaps[i]!, Math.max(FLOOR_BP, Math.abs(target[i]!)));
+      const lv = [...avail[i]!.keys()].filter((v) => Math.abs(v) >= FLOOR_BP && Math.abs(v) <= pcaps[i]!);
+      if (!lv.length) return false;
+      lv.sort((x, y) => Math.abs(x - want) - Math.abs(y - want));
+      cand[i] = lv.slice(0, 160);
+    }
+    const W = 400;
+    let cur = new Map<number, number[]>();
+    cur.set(0, []);
+    for (let i = 0; i < n; i++) {
+      const nxt = new Map<number, number[]>();
+      for (const [s0, picksSoFar] of cur) {
+        for (const v of cand[i]!) {
+          const s = s0 + v;
+          if (s < dayBp - W || s > dayBp + W) continue;
+          if (!nxt.has(s)) nxt.set(s, [...picksSoFar, v]);
+        }
+      }
+      cur = nxt;
+      if (!cur.size) return false;
+    }
+    const sol = cur.get(dayBp);
+    if (!sol) return false;
+    for (let i = 0; i < n; i++) if (!apply(i, sol[i]!)) return false;
+    return true;
   };
 
   const fix = (): void => {
@@ -525,7 +638,8 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     let near = 0;
     let mm = -1;
     for (const [bp, v] of avail[i]!) {
-      if (bp !== 0 && (mm < 0 || Math.abs(bp) < Math.abs(near))) { near = bp; mm = v; }
+      if (Math.abs(bp) < FLOOR_BP) continue;
+      if (mm < 0 || Math.abs(bp) < Math.abs(near)) { near = bp; mm = v; }
     }
     if (mm >= 0) {
       closes[i] = r4(pxAt(book[picks[i]!]!, mm));
@@ -534,6 +648,21 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     }
   }
   fix();
+  let solved = exactSolve();
+  if (n > 1 && !retBp.some((v) => v < 0)) {
+    let pi = -1;
+    let pv = 0;
+    let bd = Infinity;
+    for (let i = 0; i < n; i++) {
+      for (const v of avail[i]!.keys()) {
+        if (v >= 0 || v < -pcaps[i]!) continue;
+        const dd = Math.abs(v + FLOOR_BP);
+        if (dd < bd) { bd = dd; pi = i; pv = v; }
+      }
+    }
+    if (pi >= 0 && exactSolve(pi, pv)) solved = true;
+  }
+  if (solved) snapFloor();
 
   const rows: Row[] = picks.map((c, i) => {
     const t0 = Math.min(MAX_HOLD_MIN - MIN_HOLD_MIN, Math.max(0, entry[i]!));

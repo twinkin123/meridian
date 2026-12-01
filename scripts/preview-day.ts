@@ -26,7 +26,7 @@ if (loaded.length < 8) { console.log('under 8 symbols - generator would fall bac
 
 const laid = await layDay(day, want);
 const sum = laid.rows.reduce((a, r) => a + r.ret, 0);
-const cap = Math.max(60, Math.round(want * 0.75));
+const cap = Math.max(60, Math.round(want));
 
 console.log(`\nTrade results        ${day.toUpperCase()}`);
 console.log(`Session: ${pd}                       +${(sum / 100).toFixed(2)}%`);

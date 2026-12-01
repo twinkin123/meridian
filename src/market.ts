@@ -4,7 +4,7 @@ import { Router } from 'express';
 export const SYM: Record<string, string> = {
   solana: 'sol', 'usd-coin': 'usdc', bitcoin: 'btc', ethereum: 'eth',
   'jupiter-exchange-solana': 'jup', binancecoin: 'bnb', ripple: 'xrp', cardano: 'ada',
-  dogecoin: 'doge', 'avalanche-2': 'avax', tron: 'trx', chainlink: 'link',
+  'avalanche-2': 'avax', tron: 'trx', chainlink: 'link',
   polkadot: 'dot', litecoin: 'ltc', 'bitcoin-cash': 'bch', stellar: 'xlm',
   uniswap: 'uni', near: 'near', cosmos: 'atom', arbitrum: 'arb',
 };
