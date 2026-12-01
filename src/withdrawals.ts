@@ -94,7 +94,7 @@ export async function requestWithdrawal(
   usd: bigint,
   source: 'available' | 'rewards' = 'available',
 ): Promise<RequestResult> {
-  const code = source === 'rewards' ? '2080' : '2000';
+  const code = '2000';
   try {
     new PublicKey(address);
   } catch {
@@ -109,17 +109,16 @@ export async function requestWithdrawal(
     await c.query('select id from users where id = $1 for update', [userId]);
     await ensure(c, userId);
 
-    const both = await c.query<{ code: string; b: string }>(
-      `select code, coalesce(balance, 0)::text b from v_balance
-         where user_id = $1 and code in ('2000','2080')`,
+    /* Commission posts straight to available, so there is one spendable bucket. */
+    const avBal = BigInt((await c.query<{ b: string }>(
+      `select coalesce(balance, 0)::text b from v_balance
+         where user_id = $1 and code = '2000'`,
       [userId],
-    );
-    const rwBal = BigInt(both.rows.find((x) => x.code === '2080')?.b ?? '0');
-    const avBal = BigInt(both.rows.find((x) => x.code === '2000')?.b ?? '0');
-    /* Referral rewards are spendable: they show in available and are drawn first. */
-    const balance = source === 'rewards' ? rwBal : rwBal + avBal;
-    const fromRw = source === 'rewards' ? usd : (usd < rwBal ? usd : rwBal);
-    const fromAv = usd - fromRw;
+    )).rows[0]?.b ?? '0');
+    const rwBal = 0n;
+    const balance = avBal;
+    const fromRw = 0n;
+    const fromAv = usd;
 
     if (usd > balance) return { ok: false, error: 'insufficient' };
     /* The minimum is absolute. Closing a balance under $10 no longer bypasses it,

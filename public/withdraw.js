@@ -176,38 +176,6 @@
     wire();
   }
 
-  function rewards() {
-    mode = 'rewards';
-    if (!overlay) { open(); return; }
-    loadBal();
-  }
-
-  function rewardsLegacy() {
-    var addr = document.getElementById('wAddr');
-    var mine = (addr && addr.value.trim()) || '';
-    if (!mine) { open(); return; }
-    fetch('/wallet/balance', { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) {
-        var rw = (j && j.rewards) || '0';
-        if (!(Number(rw) > 0)) { open(); return; } var b0 = document.getElementById('rwOut'); if (b0) b0.disabled = true;
-        return fetch('/wallet/withdraw', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ asset: 'USDC', address: mine, usd: rw, source: 'rewards' })
-        })
-          .then(function (r) { return r.json().catch(function () { return {}; }).then(function (x) { return { ok: r.ok, j: x }; }); })
-          .then(function (res) {
-            var note = document.getElementById('heldNote');
-            var btn = document.getElementById('rwOut');
-            if (btn) { btn.textContent = res.ok ? 'Queued' : 'Try again'; setTimeout(function () { btn.textContent = 'Claim Referral Rewards'; }, 2500); }
-            if (note) note.textContent = res.ok ? 'Referral rewards withdrawal queued, awaiting payout.' : (res.j.error || 'failed');
-            window.dispatchEvent(new Event('pageshow'));
-          });
-      })
-      .catch(function () {});
-  }
-
   function open() {
     if (overlay) return;
     mode = 'available';
@@ -218,11 +186,10 @@
 
   window.openWithdraw = open;
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-withdraw], [data-goto="p-withdraw"], a[href="#withdraw"], #rwOut');
+    var t = e.target.closest('[data-withdraw], [data-goto="p-withdraw"], a[href="#withdraw"]');
     if (!t) return;
     e.preventDefault();
-    if (t.id === 'rwOut') rewards();
-    else open();
+    open();
   });
 
   if (location.hash === '#withdraw') open();

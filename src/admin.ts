@@ -252,7 +252,7 @@ adminRouter.get('/promoters', async (_req, res) => {
               coalesce(sum(balance) filter (where code = '2050'), 0) reserve,
               coalesce(sum(balance) filter (where code = '2070'), 0) locked,
               coalesce(sum(balance) filter (where code = '2060'), 0) vesting,
-              coalesce(sum(balance) filter (where code = '2080'), 0) rewards
+              coalesce((select sum(commission_usd) from referral_ledger where referrer_id = v_balance.user_id), 0) rewards
          from v_balance group by user_id
      ) b on b.user_id = p.id
     left join (
@@ -427,7 +427,7 @@ adminRouter.get('/users', async (req, res) => {
              coalesce(sum(balance) filter (where code = '2050'), 0) reserve,
              coalesce(sum(balance) filter (where code = '2070'), 0) locked,
              coalesce(sum(balance) filter (where code = '2060'), 0) vesting,
-             coalesce(sum(balance) filter (where code = '2080'), 0) rewards,
+             coalesce((select sum(commission_usd) from referral_ledger where referrer_id = v_balance.user_id), 0) rewards,
              coalesce(sum(balance) filter (where code = '2010'), 0) in_flight
         from v_balance group by user_id
     ) b on b.user_id = u.id
