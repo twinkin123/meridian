@@ -38,3 +38,7 @@ td.neg{color:#f2665c}
 .tr-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 .tr-body > .res-scroll{flex:0 0 auto;max-height:none}
 .tr-body > .res-empty{flex:1 1 auto;display:flex;align-items:center;justify-content:center;padding:0;text-align:center}
+
+/* session provenance under the card date */
+.res-src{display:block;margin-top:4px;font-size:11px;font-weight:400;letter-spacing:.01em;color:#8a8a99;text-transform:none;line-height:1.35}
+.res-sess{display:block;margin-top:2px;font-size:10.5px;font-weight:400;letter-spacing:.09em;color:#8a8a99;text-transform:uppercase}
