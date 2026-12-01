@@ -2,6 +2,20 @@
   var ov = null, body = null, days = [], i = 0;
   function pad(n){ return (n < 10 ? '0' : '') + n; }
   function hhmm(m){ return pad(Math.floor(m / 60)) + ':' + pad(m % 60); }
+  /* Prices print with a two decimal floor and thousands separators, so every
+     row in the book is quoted to the same shape instead of one coin reading
+     like it came off a different tick size. */
+  function money(v){
+    v = Number(v);
+    if (!isFinite(v)) return '-';
+    var d = 3 - Math.floor(Math.log10(Math.abs(v) || 1));
+    if (d < 2) d = 2;
+    if (d > 8) d = 8;
+    var s = v.toFixed(d);
+    var parts = s.split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return parts.join('.');
+  }
   function fmt(v){ v = Number(v); return isFinite(v) ? v.toFixed(4) : '-'; }
 
   function build(){
@@ -32,7 +46,7 @@
     var rows = all.map(function(x){
       var v = Number(x.ret) / 100;
       return '<tr><td class="sym">' + x.symbol + '<span class="lng' + (x.side === 'short' ? ' sht' : '') + '">' + (x.side === 'short' ? 'SHORT' : 'LONG') + '</span></td>'
-        + '<td>' + fmt(x.open) + '</td><td>' + fmt(x.close) + '</td>'
+        + '<td class="num">' + money(x.open) + '</td><td class="num">' + money(x.close) + '</td>'
         + '<td>' + hhmm(Number(x.opened)) + '</td><td>' + hhmm(Number(x.closed)) + '</td>'
         + '<td class="' + (v >= 0 ? 'pos' : 'neg') + '">' + (v >= 0 ? '+' : '') + v.toFixed(2) + '%</td></tr>';
     }).join('');
@@ -40,7 +54,7 @@
       + '<div class="res-total' + (pct != null && pct < 0 ? ' dn' : '') + '">' + tot + '</div>'
       + '<div class="res-nav"><button type="button" data-o="1"' + (i >= days.length - 1 ? ' disabled' : '') + '>&lt;</button>'
       + '<button type="button" data-o="-1"' + (i <= 0 ? ' disabled' : '') + '>&gt;</button></div></div>'
-      + (rows ? '<div class="res-scroll"><table class="res"><thead><tr><th>Symbol</th><th>Open</th><th>Close</th><th>Opened</th><th>Closed</th><th>Return</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+      + (rows ? '<div class="res-scroll"><table class="res"><thead><tr><th>Symbol</th><th class="num">Open</th><th class="num">Close</th><th>Opened</th><th>Closed</th><th>Return</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
              : '<div class="res-empty">No closed positions.</div>');
     body.querySelectorAll('.res-nav button').forEach(function(b){
       b.addEventListener('click', function(){
