@@ -393,42 +393,65 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     retBp[i] = Math.round((dir * (closes[i]! / opens[i]! - 1)) * 10000);
   }
 
-  /* The side fixes above can shift a return, so the total is settled last and on
-     the largest row, which is the one least disturbed by a few basis points. */
-  const gap = dayBp - retBp.reduce((a, b) => a + b, 0);
-  if (gap !== 0) {
-    let big = 0;
-    for (let i = 1; i < n; i++) if (Math.abs(retBp[i]!) > Math.abs(retBp[big]!)) big = i;
-    const dir = shorts[big] ? -1 : 1;
-    const sg = target[big]! >= 0 ? 1 : -1;
-    let v = retBp[big]! + gap;
-    if (v * sg <= 0) v = sg * 3;
-    retBp[big] = v;
-    closes[big] = r4(opens[big]! * (1 + (dir * v) / 10000));
-  }
-
-  /* The settle above can drag a small winner back under the floor, so anything
-     left short is pushed out again and the difference is handed to the largest
-     row. That keeps the floor, the cap and the day total true at the same time. */
+  /* Anything left outside the floor or the cap is pulled back first, clamped
+     inside its own candle. */
   for (let i = 0; i < n; i++) {
-    if (Math.abs(retBp[i]!) >= 40) continue;
     const dir = shorts[i] ? -1 : 1;
     const sg = target[i]! >= 0 ? 1 : -1;
-    const v = sg * 40;
-    const delta2 = retBp[i]! - v;
-    retBp[i] = v;
-    closes[i] = r4(opens[i]! * (1 + (dir * v) / 10000));
-    let big2 = -1;
-    for (let j = 0; j < n; j++) {
-      if (j === i) continue;
-      if (big2 < 0 || Math.abs(retBp[j]!) > Math.abs(retBp[big2]!)) big2 = j;
-    }
-    if (big2 < 0) continue;
-    const d2 = shorts[big2] ? -1 : 1;
-    retBp[big2] = retBp[big2]! + delta2;
-    closes[big2] = r4(opens[big2]! * (1 + (d2 * retBp[big2]!) / 10000));
+    let wantBp = retBp[i]!;
+    if (Math.abs(wantBp) < 40) wantBp = sg * 40;
+    if (Math.abs(wantBp) > cap) wantBp = sg * cap;
+    if (wantBp === retBp[i]) continue;
+    let px = r4(opens[i]! * (1 + (dir * wantBp) / 10000));
+    if (px > hiB[i]!) px = hiB[i]!;
+    if (px < loB[i]!) px = loB[i]!;
+    closes[i] = px;
+    retBp[i] = Math.round((dir * (px / opens[i]! - 1)) * 10000);
   }
 
+  /* The total is settled last, one basis point at a time, and only where the
+     price still sits inside the hour the trade happened in. No row may leave
+     its own candle, drop under the floor or run past the cap doing it. */
+  let need = dayBp - retBp.reduce((a, b) => a + b, 0);
+  let settle = 0;
+  while (need !== 0 && settle < 40000) {
+    settle++;
+    let moved3 = false;
+    for (const i of spin) {
+      if (need === 0) break;
+      const dir = shorts[i] ? -1 : 1;
+      const sg = need > 0 ? 1 : -1;
+      const next = retBp[i]! + sg;
+      if (Math.abs(next) < 40 && Math.abs(retBp[i]!) >= 40) continue;
+      if (Math.abs(next) > cap) continue;
+      const px = r4(opens[i]! * (1 + (dir * next) / 10000));
+      if (px > hiB[i]! || px < loB[i]!) continue;
+      retBp[i] = next;
+      closes[i] = px;
+      need -= sg;
+      moved3 = true;
+    }
+    if (!moved3) break;
+  }
+
+  /* Last resort only: the leftover goes on the row with the most unused room in
+     its own wick, clamped there, so a price still never escapes the candle. */
+  if (need !== 0) {
+    let pick = 0;
+    let room = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const dir = shorts[i] ? -1 : 1;
+      const edge = dir > 0 ? hiB[i]! : loB[i]!;
+      const free = (Math.abs(edge - opens[i]!) / opens[i]!) * 10000 - Math.abs(retBp[i]!);
+      if (free > room) { room = free; pick = i; }
+    }
+    const dir = shorts[pick] ? -1 : 1;
+    let px = r4(opens[pick]! * (1 + (dir * (retBp[pick]! + need)) / 10000));
+    if (px > hiB[pick]!) px = hiB[pick]!;
+    if (px < loB[pick]!) px = loB[pick]!;
+    closes[pick] = px;
+    retBp[pick] = Math.round((dir * (px / opens[pick]! - 1)) * 10000);
+  }
   const rows: Row[] = picks.map((c, i) => ({
     symbol: c,
     side: shorts[i] ? 'short' : 'long',
