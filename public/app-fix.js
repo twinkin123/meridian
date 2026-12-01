@@ -35,6 +35,7 @@
   function hhmm(m){ return pad(Math.floor(m / 60)) + ':' + pad(m % 60); }
 
   var days = [], offset = 0, cursor = null, hasMore = true, loading = false, lastSig = null;
+  var curSrc = '';
 
   function wireNav(){
     card.querySelectorAll('.res-nav button').forEach(function(b){
@@ -50,7 +51,10 @@
   }
 
   function head(dateHtml, totalHtml){
-    return '<div class="res-head"><div><div class="res-title">Trade results<div class="res-date">' + dateHtml + '</div></div></div>' +
+    return '<div class="res-head"><div><div class="res-title">Trade results<div class="res-date">' + dateHtml + '</div>' +
+      (curSrc ? '<div class="res-src">Derived from the previous day\'s session</div>' : '') +
+      (curSrc ? '<div class="res-sess">Session: ' + curSrc + '</div>' : '') +
+      '</div></div>' +
       '<div class="res-total">' + totalHtml + '</div>' +
       '<div class="res-nav"><button type="button" data-o="1">&lt;</button><button type="button" data-o="-1">&gt;</button></div></div>';
   }
@@ -66,6 +70,7 @@
     if (!d){
       if (lastSig === 'none|' + offset) return;
       lastSig = 'none|' + offset;
+      curSrc = '';
       card.innerHTML = head('No session recorded', '-') +
         '<div class="res-clock">trade results in <span id="cH">--</span>:<span id="cM">--</span>:<span id="cS">--</span></div>';
       wireNav();
@@ -80,6 +85,7 @@
     var pend = d.rate_bp == null;
     var tot = pend ? 0 : d.rate_bp / 100;
     var day = new Date(d.day + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    curSrc = new Date(new Date(d.day + 'T00:00:00Z').getTime() - 86400000).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
     var rows = (d.rows || []).map(function(r){
       var v = Number(r.ret) / 100;
