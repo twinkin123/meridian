@@ -166,8 +166,16 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     const roll = r();
     const losing = i === forced || roll < 0.45;
     target[i] = losing
-      ? -Math.max(25, Math.round((60 + r() * 120) * scale))
-      : Math.max(25, Math.round((30 + r() * 90) * scale));
+      ? -Math.max(40, Math.round((60 + r() * 120) * scale))
+      : Math.max(40, Math.round((30 + r() * 90) * scale));
+  }
+
+  /* No row is smaller than 40bp or bigger than a third of the day, so the book
+     has no noise rows and no single ticket carrying the session. */
+  const cap = Math.max(45, Math.round(dayBp / 3));
+  for (let i = 0; i < n; i++) {
+    if (target[i]! > cap) target[i] = cap;
+    if (target[i]! < -cap) target[i] = -cap;
   }
 
   /* Winners absorb the difference so the sum lands on the rate to the basis point. */
@@ -332,14 +340,18 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     }
   }
 
-  /* A loser under 40bp reads as noise, so every loser is pushed out to 40bp and
-     the winners take that difference back inside their own candles. */
+  /* Every row is held between 40bp and the cap, so no row is noise and no row
+     carries the day. The difference goes back to the winners. */
   for (let i = 0; i < n; i++) {
-    if (target[i]! >= 0 || retBp[i]! <= -40) continue;
     const dir = shorts[i] ? -1 : 1;
-    resid += retBp[i]! - -40;
-    retBp[i] = -40;
-    closes[i] = r4(opens[i]! * (1 - dir * 0.004));
+    const sg = target[i]! >= 0 ? 1 : -1;
+    let wantBp = retBp[i]!;
+    if (Math.abs(wantBp) < 40) wantBp = sg * 40;
+    if (Math.abs(wantBp) > cap) wantBp = sg * cap;
+    if (wantBp === retBp[i]) continue;
+    resid += retBp[i]! - wantBp;
+    retBp[i] = wantBp;
+    closes[i] = r4(opens[i]! * (1 + (dir * wantBp) / 10000));
   }
   let back = 0;
   while (resid !== 0 && back < 20000) {
@@ -355,6 +367,7 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
       if (nx < loB[i]!) nx = loB[i]!;
       if (nx === closes[i]!) continue;
       const nb = Math.round((dir * (nx / opens[i]! - 1)) * 10000);
+      if (Math.abs(nb) > cap) continue;
       resid += retBp[i]! - nb;
       retBp[i] = nb;
       closes[i] = nx;
