@@ -168,16 +168,42 @@ function reachable(s: number[], t0: number, open: number, dir: number): { map: M
   return { map, room };
 }
 
+/* How much a coin actually ranged today, in basis points of its own price. A coin
+   that barely moved cannot carry a ticket, so it is never offered one. */
+function spanBp(s: number[]): number {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let m = 0; m < s.length; m++) {
+    const p = s[m]!;
+    if (!(p > 0)) continue;
+    if (p < lo) lo = p;
+    if (p > hi) hi = p;
+  }
+  if (!(lo > 0) || !(hi > lo)) return 0;
+  return ((hi - lo) / ((hi + lo) / 2)) * 10000;
+}
+
 function generate(day: string, rateBp: number, book: Series, _live = true): Row[] {
   const r = seed(day);
   const dayBp = Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, Math.round(rateBp)));
 
-  const syms = Object.keys(book)
+  const pool = Object.keys(book)
     .filter((s) => !STABLE.has(s) && (book[s] ?? []).some((v) => v > 0))
-    .sort();
-  if (!syms.length) return [];
+    .map((s) => [s, spanBp(book[s]!)] as [string, number])
+    .sort((x, y) => y[1] - x[1]);
+  if (!pool.length) return [];
 
-  const n = Math.min(syms.length, MIN_ROWS + Math.floor(r() * (MAX_ROWS - MIN_ROWS + 1)));
+  const n = Math.min(pool.length, MIN_ROWS + Math.floor(r() * (MAX_ROWS - MIN_ROWS + 1)));
+
+  /* The bar is relaxed only until enough coins clear it, and the widest movers
+     are kept, so a session is built from coins that could plausibly have been
+     traded rather than from whatever happened to be listed. */
+  let syms: string[] = [];
+  for (const bar of [200, 160, 130, 100, 70, 0]) {
+    syms = pool.filter(([, span]) => span >= bar).map(([s]) => s);
+    if (syms.length >= n) break;
+  }
+  if (syms.length < MIN_ROWS) syms = pool.map(([s]) => s);
 
   const MAJORS = ['BTC', 'ETH', 'SOL'];
   const bag: string[] = [];
