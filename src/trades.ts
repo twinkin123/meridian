@@ -288,34 +288,38 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     entry[i] = bestT0;
     avail[i] = bestMap;
 
-    const want = Math.max(FLOOR_BP, Math.min(Math.abs(target[i]!), Math.max(0, Math.floor(bestRoom))));
     const latest = bestT0 + MAX_HOLD_CAP;
+    const want = Math.min(cap, Math.max(FLOOR_BP, Math.abs(target[i]!)));
+    /* One pass over the minutes: the earliest that reaches the target inside the
+       cap, else the earliest that clears the floor inside the cap, else the
+       closest inside the cap, else the largest move. */
     let m = -1;
-    for (let k = 1; k <= want + cap + 400; k++) {
-      const got = bestMap.get(dir * k);
-      if (got === undefined) continue;
-      if (got <= latest) {
-        m = got;
-        break;
+    let floorM = -1;
+    let gapM = -1;
+    let bestGap = Infinity;
+    let farBp = 0;
+    let farM = -1;
+    for (const [bp, mm] of bestMap) {
+      const mag = dir * bp;
+      if (mag > dir * farBp) {
+        farBp = bp;
+        farM = mm;
+      }
+      if (mm > latest) continue;
+      if (mag >= FLOOR_BP && (floorM < 0 || mm < floorM)) floorM = mm;
+      if (mag >= want) {
+        if (m < 0 || mm < m) m = mm;
+        continue;
+      }
+      const gap = want - mag;
+      if (gap < bestGap) {
+        bestGap = gap;
+        gapM = mm;
       }
     }
-    if (m < 0) {
-      let soonest = Infinity;
-      for (const [bp, mm] of bestMap) {
-        if (dir * bp < FLOOR_BP) continue;
-        if (mm < soonest) soonest = mm;
-      }
-      if (soonest < Infinity) m = soonest;
-    }
-    if (m < 0) {
-      let far = 0;
-      for (const [bp, mm] of bestMap) {
-        if (dir * bp > dir * far) {
-          far = bp;
-          m = mm;
-        }
-      }
-    }
+    if (m < 0) m = floorM;
+    if (m < 0) m = gapM;
+    if (m < 0) m = farM;
     exit[i] = m;
     closes[i] = r4(pxAt(s, m));
     retBp[i] = Math.round((dir * (closes[i]! / opens[i]! - 1)) * 10000);
@@ -376,22 +380,30 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     if (!moved) break;
   }
 
-  if (need !== 0) {
-    let pick = 0;
-    let room = -Infinity;
+  /* A quiet session may not offer enough movement to reach the rate. Whatever is
+     left is walked on one basis point at a time, smallest row first, so the
+     distortion spreads instead of landing on one ticket. */
+  let spin2 = 0;
+  while (need !== 0 && spin2 < 5000) {
+    spin2++;
+    const sg = need > 0 ? 1 : -1;
+    let pick = -1;
+    let bestMag = Infinity;
     for (let i = 0; i < n; i++) {
-      const free = cap - Math.abs(retBp[i]!);
-      if (free > room) {
-        room = free;
+      const dir = dirs[i]!;
+      if (dir * (retBp[i]! + sg) <= 0) continue;
+      if (Math.abs(retBp[i]! + sg) > cap) continue;
+      if (Math.abs(retBp[i]!) < bestMag) {
+        bestMag = Math.abs(retBp[i]!);
         pick = i;
       }
     }
+    if (pick < 0) break;
     const dir = dirs[pick]!;
-    let want = retBp[pick]! + need;
-    if (dir * want <= 0) want = dir * FLOOR_BP;
-    if (Math.abs(want) > cap) want = dir * cap;
-    retBp[pick] = want;
-    closes[pick] = r4(opens[pick]! * (1 + (dir * want) / 10000));
+    const next = retBp[pick]! + sg;
+    retBp[pick] = next;
+    closes[pick] = r4(opens[pick]! * (1 + (dir * next) / 10000));
+    need -= sg;
   }
 
   for (let i = 0; i < n; i++) {
