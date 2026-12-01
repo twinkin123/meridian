@@ -4,7 +4,14 @@ import { prices, SYM, minutesOn } from './market.js';
 type Q = { query: (text: string, params?: any[]) => Promise<any> };
 
 const MIN_RATE_BP = 100;
-const MAX_RATE_BP = 320;
+const MAX_RATE_BP = 250;
+const LEGACY_CEIL_BP = 320;
+const CAP_FROM = '2026-12-01';
+
+/** Rate ceiling for a day: days before 1 Dec keep the old 320, everything after is capped. */
+function ceilFor(day: string): number {
+  return day < CAP_FROM ? LEGACY_CEIL_BP : MAX_RATE_BP;
+}
 
 /* Stablecoins are cash, not a position. They are dropped at the book, so the
    generator can never draw one even if the feed starts quoting one. */
@@ -190,7 +197,7 @@ function swing(s: number[]): number {
 
 function generate(day: string, rateBp: number, book: Series, _live = true): Row[] {
   const r = seed(day);
-  const dayBp = Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, Math.round(rateBp)));
+  const dayBp = Math.max(MIN_RATE_BP, Math.min(ceilFor(day), Math.round(rateBp)));
   const cap = Math.max(60, Math.round(dayBp));
 
   const pool = Object.keys(book)
@@ -754,7 +761,7 @@ export async function ensureDay(day: string): Promise<void> {
     return;
   }
 
-  await createDay(day, Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, run.rate_bp)), 'recorded');
+  await createDay(day, Math.max(MIN_RATE_BP, Math.min(ceilFor(day), run.rate_bp)), 'recorded');
 }
 
 export async function recordDay(c: Q, day: string, rateBp: number): Promise<void> {
@@ -794,8 +801,11 @@ function fits(rows: Row[], dayBp: number): boolean {
 }
 
 export async function layDay(day: string, seedBp: number): Promise<{ bp: number; rows: Row[] }> {
+  /* Days laid before CAP_FROM keep the old 320 ceiling so a re-lay reproduces
+     them exactly; every day from CAP_FROM on is hard capped at 250bp. */
+  const ceil = ceilFor(day);
   const book = await anchorsForDay(prevDay(day));
-  const clamp = (v: number): number => Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, Math.round(v)));
+  const clamp = (v: number): number => Math.max(MIN_RATE_BP, Math.min(ceil, Math.round(v)));
   let bp = clamp(seedBp);
   let rows: Row[] = [];
   for (let k = 0; k < MAX_ATTEMPTS; k++) {
@@ -805,7 +815,7 @@ export async function layDay(day: string, seedBp: number): Promise<{ bp: number;
     /* A draw that misses is discarded and the day is rolled again at a fresh
        rate rather than published short. The rate is random anyway, so a retry
        costs nothing. */
-    bp = MIN_RATE_BP + Math.floor(Math.random() * (MAX_RATE_BP - MIN_RATE_BP + 1));
+    bp = MIN_RATE_BP + Math.floor(Math.random() * (ceil - MIN_RATE_BP + 1));
   }
   return { bp: clamp(rows.reduce((a, r) => a + r.ret, 0)), rows };
 }
@@ -848,7 +858,7 @@ export async function refreshToday(): Promise<void> {
   forceLay = false;
   const run = await one<{ rate_bp: number }>(`select rate_bp from credit_runs where day = $1`, [day]);
   if (!run) return;
-  const rows = generate(day, Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, run.rate_bp)), await anchorsForDay(prevDay(day)), false);
+  const rows = generate(day, Math.max(MIN_RATE_BP, Math.min(ceilFor(day), run.rate_bp)), await anchorsForDay(prevDay(day)), false);
   if (!rows.length) return;
   await tx(async (t) => {
     await t.query(
