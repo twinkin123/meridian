@@ -56,7 +56,7 @@ export async function runDailyCredit(day = new Date()): Promise<CreditResult> {
       [key, rateBp, FEE_BP],
     );
     if (ins.rowCount === 0) return false;
-    await recordDay(c, key, rateBp);
+    await recordLaid(c, key, rateBp, laid.rows);
     return true;
   });
   if (!claim) return { skipped: true, posted: 0, total: '0' };
