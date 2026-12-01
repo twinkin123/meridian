@@ -8,9 +8,8 @@
   function money(v){
     v = Number(v);
     if (!isFinite(v)) return '-';
-    var d = 3 - Math.floor(Math.log10(Math.abs(v) || 1));
-    if (d < 2) d = 2;
-    if (d > 8) d = 8;
+    var a = Math.abs(v);
+    var d = a >= 1000 ? 0 : a >= 100 ? 1 : Math.max(2, Math.min(8, 3 - Math.floor(Math.log10(a || 1))));
     var s = v.toFixed(d);
     var parts = s.split('.');
     parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -53,7 +52,7 @@
         + '<td class="' + (v >= 0 ? 'pos' : 'neg') + '">' + (v >= 0 ? '+' : '') + v.toFixed(2) + '%</td></tr>';
     }).join('');
     body.innerHTML = '<div class="res-head"><div><div class="res-title">Trade results<div class="res-date">' + day + '</div>'
-      + '<div class="res-src">Derived from the previous day\'s session</div></div></div>'
+      + '<div class="res-src">Derived from the previous session</div></div></div>'
       + '<div class="res-right"><div class="res-total' + (pct != null && pct < 0 ? ' dn' : '') + '">' + tot + '</div>'
       + '<div class="res-sess">Session: ' + srcDay + '</div></div>'
       + '<div class="res-nav"><button type="button" data-o="1"' + (i >= days.length - 1 ? ' disabled' : '') + '>&lt;</button>'
