@@ -314,131 +314,122 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     entry[i] = bestT0;
     avail[i] = bestMap;
 
-    const latest = bestT0 + MAX_HOLD_CAP;
+    /* Every level the coin printed inside the hold window, earliest minute first.
+       The map is dense, so the day settles a basis point at a time and every exit
+       is still a price that genuinely traded. */
+    const lv = new Map<number, number>();
+    const last = Math.min(MAX_HOLD_MIN, bestT0 + MAX_HOLD_CAP);
+    for (let m = bestT0 + MIN_HOLD_MIN; m <= last; m++) {
+      const p = pxAt(s, m);
+      if (!(p > 0)) continue;
+      const bp = Math.round((dir * (p / bestOpen - 1)) * 10000);
+      if (Math.abs(bp) > cap || lv.has(bp)) continue;
+      lv.set(bp, m);
+    }
+    avail[i] = lv;
+
+    /* The exit is the level nearest the target, and never past the cap. */
     const want = Math.min(cap, Math.max(FLOOR_BP, Math.abs(target[i]!)));
-    /* One pass over the minutes: the earliest that reaches the target inside the
-       cap, else the earliest that clears the floor inside the cap, else the
-       closest inside the cap, else the largest move. */
     let m = -1;
-    let floorM = -1;
-    let gapM = -1;
-    let bestGap = Infinity;
-    let farBp = 0;
-    let farM = -1;
-    for (const [bp, mm] of bestMap) {
-      const mag = dir * bp;
-      if (mag > dir * farBp) {
-        farBp = bp;
-        farM = mm;
-      }
-      if (mm > latest) continue;
-      if (mag >= FLOOR_BP && (floorM < 0 || mm < floorM)) floorM = mm;
-      if (mag >= want) {
-        if (m < 0 || mm < m) m = mm;
-        continue;
-      }
-      const gap = want - mag;
-      if (gap < bestGap) {
-        bestGap = gap;
-        gapM = mm;
+    let best = Infinity;
+    for (const [bp, mm] of lv) {
+      if (bp <= 0) continue;
+      const d = Math.abs(bp - want);
+      if (d < best) {
+        best = d;
+        m = mm;
       }
     }
-    if (m < 0) m = floorM;
-    if (m < 0) m = gapM;
-    if (m < 0) m = farM;
+    if (m < 0) {
+      let far = -Infinity;
+      for (const [bp, mm] of lv) if (bp > far) { far = bp; m = mm; }
+    }
+    if (m < 0) m = Math.min(MAX_HOLD_MIN, bestT0 + MIN_HOLD_MIN);
     exit[i] = m;
     closes[i] = r4(pxAt(s, m));
     retBp[i] = Math.round((dir * (closes[i]! / opens[i]! - 1)) * 10000);
   }
 
+  /* The card is the day, so the rows must add up to it exactly. A row only moves
+     along levels its own coin printed inside the cap, so nothing is invented.
+     Each step takes the smallest move in the needed direction, which shrinks the
+     gap every time and lands on zero. */
   const order = shuffle(retBp.map((_, i) => i), r);
-  let need = dayBp - retBp.reduce((a, b) => a + b, 0);
-  let guard = 0;
-  while (need !== 0 && guard < 40000) {
-    guard++;
-    let moved = false;
-    for (const i of order) {
-      if (need === 0) break;
-      const sg = need > 0 ? 1 : -1;
-      const dir = dirs[i]!;
-      const next = retBp[i]! + sg;
-      if (Math.abs(next) > cap) continue;
-      if (dir * next <= 0) continue;
-      if (Math.abs(next) < FLOOR_BP && Math.abs(retBp[i]!) >= FLOOR_BP) continue;
-      const m = avail[i]!.get(next);
-      if (m === undefined) continue;
-      const before = retBp[i]!;
-      const close = r4(pxAt(book[picks[i]!]!, m));
-      const ret = Math.round((dir * (close / opens[i]! - 1)) * 10000);
-      if (ret === before) continue;
-      retBp[i] = ret;
-      exit[i] = m;
-      closes[i] = close;
-      need += before - ret;
-      moved = true;
-    }
-
-    if (!moved) {
-      for (const i of order) {
-        if (need === 0) break;
-        const sg = need > 0 ? 1 : -1;
-        const dir = dirs[i]!;
-        for (let k = 2; k <= 8; k++) {
-          const next = retBp[i]! + sg * k;
-          if (Math.abs(next) > cap) continue;
-          if (dir * next <= 0) continue;
-          if (Math.abs(next) < FLOOR_BP && Math.abs(retBp[i]!) >= FLOOR_BP) continue;
-          const m = avail[i]!.get(next);
-          if (m === undefined) continue;
-          const before = retBp[i]!;
-          const close = r4(pxAt(book[picks[i]!]!, m));
-          const ret = Math.round((dir * (close / opens[i]! - 1)) * 10000);
-          if (ret === before) continue;
-          retBp[i] = ret;
-          exit[i] = m;
-          closes[i] = close;
-          need += before - ret;
-          moved = true;
-          break;
-        }
-      }
-    }
-    if (!moved) break;
-  }
-
-  /* A quiet session may not offer enough movement to reach the rate. Whatever is
-     left is walked on one basis point at a time, smallest row first, so the
-     distortion spreads instead of landing on one ticket. */
-  let spin2 = 0;
-  while (need !== 0 && spin2 < 5000) {
-    spin2++;
-    const sg = need > 0 ? 1 : -1;
-    let pick = -1;
-    let bestMag = Infinity;
-    for (let i = 0; i < n; i++) {
-      const dir = dirs[i]!;
-      if (dir * (retBp[i]! + sg) <= 0) continue;
-      if (Math.abs(retBp[i]! + sg) > cap) continue;
-      if (Math.abs(retBp[i]!) < bestMag) {
-        bestMag = Math.abs(retBp[i]!);
-        pick = i;
-      }
-    }
-    if (pick < 0) break;
-    const dir = dirs[pick]!;
-    const next = retBp[pick]! + sg;
-    retBp[pick] = next;
-    closes[pick] = r4(opens[pick]! * (1 + (dir * next) / 10000));
-    need -= sg;
-  }
-
+  const ladder: number[][] = [];
   for (let i = 0; i < n; i++) {
-    const dir = dirs[i]!;
-    if (dir * (closes[i]! - opens[i]!) > 0) continue;
-    const tick = Math.max(opens[i]! * 0.0003, 10 ** -dec(opens[i]!));
-    closes[i] = r4(opens[i]! + dir * tick);
-    retBp[i] = Math.round((dir * (closes[i]! / opens[i]! - 1)) * 10000);
+    ladder[i] = [...avail[i]!.keys()]
+      .filter((v) => Math.abs(v) >= FLOOR_BP && Math.abs(v) <= cap)
+      .sort((a, b) => a - b);
   }
+
+  const sum = (): number => retBp.reduce((a, b) => a + b, 0);
+
+  const settle = (): void => {
+    let need = dayBp - sum();
+    let guard = 0;
+    while (need !== 0 && guard++ < 20000) {
+      const up = need > 0;
+      const gap = Math.abs(need);
+      let pickI = -1;
+      let pickLv = 0;
+      let pickD = Infinity;
+      for (const i of order) {
+        const cur = retBp[i]!;
+        let near: number | null = null;
+        for (const v of ladder[i]!) {
+          if (up ? v > cur : v < cur) { near = v; break; }
+        }
+        if (near === null) continue;
+        const d = Math.abs(near - cur);
+        if (d < pickD) { pickI = i; pickLv = near; pickD = d; }
+        if (pickD === 1 || pickD === gap) break;
+      }
+      if (pickI < 0) return;
+      const mm = avail[pickI]!.get(pickLv);
+      if (mm === undefined) { ladder[pickI] = ladder[pickI]!.filter((v) => v !== pickLv); continue; }
+      const close = r4(pxAt(book[picks[pickI]!]!, mm));
+      retBp[pickI] = Math.round((dirs[pickI]! * (close / opens[pickI]! - 1)) * 10000);
+      exit[pickI] = mm;
+      closes[pickI] = close;
+      need = dayBp - sum();
+    }
+  };
+  settle();
+
+  /* No session reads as all winners: if the walk flattened the only loser, the
+     smallest row is pushed to its nearest red level and the rest re-settled. */
+  if (n > 1 && !retBp.some((v) => v < 0)) {
+    let small = 0;
+    for (let i = 1; i < n; i++) if (Math.abs(retBp[i]!) < Math.abs(retBp[small]!)) small = i;
+    let near: number | null = null;
+    for (const v of ladder[small]!) if (v <= -FLOOR_BP) near = v;
+    if (near !== null) {
+      const mm = avail[small]!.get(near);
+      if (mm !== undefined) {
+        const close = r4(pxAt(book[picks[small]!]!, mm));
+        retBp[small] = Math.round((dirs[small]! * (close / opens[small]! - 1)) * 10000);
+        exit[small] = mm;
+        closes[small] = close;
+        settle();
+      }
+    }
+  }
+
+  /* Nothing closes dead flat; a flat row takes its nearest real print off zero. */
+  for (const i of order) {
+    if (retBp[i] !== 0) continue;
+    let near = 0;
+    let mm = -1;
+    for (const [bp, v] of avail[i]!) {
+      if (bp !== 0 && (mm < 0 || Math.abs(bp) < Math.abs(near))) { near = bp; mm = v; }
+    }
+    if (mm >= 0) {
+      closes[i] = r4(pxAt(book[picks[i]!]!, mm));
+      retBp[i] = Math.round((dirs[i]! * (closes[i]! / opens[i]! - 1)) * 10000);
+      exit[i] = mm;
+    }
+  }
+  settle();
 
   const rows: Row[] = picks.map((c, i) => {
     const t0 = Math.min(MAX_HOLD_MIN - MIN_HOLD_MIN, Math.max(0, entry[i]!));
