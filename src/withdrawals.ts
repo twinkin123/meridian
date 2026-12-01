@@ -109,15 +109,23 @@ export async function requestWithdrawal(
     await c.query('select id from users where id = $1 for update', [userId]);
     await ensure(c, userId);
 
-    /* Commission posts straight to available, so there is one spendable bucket. */
+    /* Commission posts straight to available, so there is one spendable bucket.
+       from_rewards is a reporting tag only: it records how much of this
+       withdrawal came out of unclaimed commission, so the rewards figure falls
+       as the money is taken. The debit itself is always on 2000. */
     const avBal = BigInt((await c.query<{ b: string }>(
       `select coalesce(balance, 0)::text b from v_balance
          where user_id = $1 and code = '2000'`,
       [userId],
     )).rows[0]?.b ?? '0');
-    const rwBal = 0n;
+    const unclaimed = BigInt((await c.query<{ u: string }>(
+      `select (coalesce((select sum(commission_usd) from referral_ledger where referrer_id = $1), 0)
+             - coalesce((select sum(from_rewards) from withdrawals
+                          where user_id = $1 and status::text not in ('failed','rejected','cancelled')), 0))::text u`,
+      [userId],
+    )).rows[0]?.u ?? '0');
     const balance = avBal;
-    const fromRw = 0n;
+    const fromRw = usd < unclaimed ? usd : unclaimed;
     const fromAv = usd;
 
     if (usd > balance) return { ok: false, error: 'insufficient' };
@@ -216,8 +224,7 @@ export async function requestWithdrawal(
     const id = row.rows[0].id;
 
     const legs: { code: string; owner?: string; amount: bigint }[] = [];
-    if (fromRw > 0n) legs.push({ code: '2080', owner: userId, amount: fromRw });
-    if (fromAv > 0n) legs.push({ code: '2000', owner: userId, amount: fromAv });
+    legs.push({ code: '2000', owner: userId, amount: usd });
     legs.push({ code: '2010', owner: userId, amount: -net });
     legs.push({ code: '4000', amount: -fee });
     await post(c, 'WithdrawalRequested', id, legs);
@@ -312,8 +319,8 @@ async function refundWithdrawal(
     const net = BigInt(w.usd_amount);
     const fee = BigInt(w.fee);
     const gross = net + fee;
-    const backRw = BigInt(w.from_rewards ?? '0');
-    const backAv = gross - backRw;
+    /* Everything returns to 2000; a failed row drops out of the unclaimed sum
+       by status, so the rewards figure goes back up on its own. */
     const where = 'your available balance';
 
     await ensure(c, w.user_id);
@@ -322,8 +329,7 @@ async function refundWithdrawal(
     ]);
     const rl: { code: string; owner?: string; amount: bigint }[] = [];
     rl.push({ code: '2010', owner: w.user_id, amount: net });
-    if (backRw > 0n) rl.push({ code: '2080', owner: w.user_id, amount: -backRw });
-    if (backAv > 0n) rl.push({ code: '2000', owner: w.user_id, amount: -backAv });
+    rl.push({ code: '2000', owner: w.user_id, amount: -gross });
     rl.push({ code: '4000', amount: fee });
     await post(c, 'WithdrawalFailed', `${id}#f${Date.now()}`, rl);
 
