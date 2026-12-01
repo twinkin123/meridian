@@ -444,7 +444,9 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>, l
         if (px < loB[i]!) px = loB[i]!;
         bp = Math.round((dir * (px / opens[i]! - 1)) * 10000);
         times[i] = { t0, t1: Math.min(1439, Math.max(t0 + 40, found * 60 + Math.floor(r() * 55))) };
-      }    closes[i] = px;
+      }
+    }
+    closes[i] = px;
     retBp[i] = bp;
   }
   /* The total is settled last, one basis point at a time, and only where the
@@ -596,10 +598,6 @@ export async function recordDay(c: Q, day: string, rateBp: number): Promise<void
   await insertRows(c, day, rows);
 }
 
-/* Today is re-priced in the background, at most once a minute. Times, coins and
-   the day total never move, only the two prices, which settle onto the real
-   candle as each hour passes. Nothing else about the day is rewritten. */
-let repricedAt = 0;
 /* Re-laying is throttled on the wall clock, not on the clock of the day: the card
    carries yesterday's session now, so its close minutes run to 1439 while today's
    elapsed minutes are still small and the two cannot be compared. */
