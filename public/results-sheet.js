@@ -51,12 +51,13 @@
         + '<td>' + hhmm(Number(x.opened)) + '</td><td>' + hhmm(Number(x.closed)) + '</td>'
         + '<td class="' + (v >= 0 ? 'pos' : 'neg') + '">' + (v >= 0 ? '+' : '') + v.toFixed(2) + '%</td></tr>';
     }).join('');
-    body.innerHTML = '<div class="res-head" style="display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"t tot nav" "src src src";column-gap:10px;row-gap:4px;align-items:start;margin-bottom:16px">'
-      + '<div style="grid-area:t;min-width:0"><div class="res-title" style="max-width:none;white-space:nowrap">Trade results<div class="res-date">' + day + '</div></div></div>'
-      + '<div class="res-total' + (pct != null && pct < 0 ? ' dn' : '') + '" style="grid-area:tot;margin:0">' + tot + '</div>'
-      + '<div class="res-nav" style="grid-area:nav;margin:0"><button type="button" data-o="1"' + (i >= days.length - 1 ? ' disabled' : '') + '>&lt;</button>'
+    body.innerHTML = '<div class="res-head"><div class="res-title">Trade results<div class="res-date">' + day + '</div></div>'
+      + '<div class="res-total' + (pct != null && pct < 0 ? ' dn' : '') + '">' + tot + '</div>'
+      + '<div class="res-nav">'
+      + '<button type="button" data-o="1"' + (i >= days.length - 1 ? ' disabled' : '') + '>&lt;</button>'
       + '<button type="button" data-o="-1"' + (i <= 0 ? ' disabled' : '') + '>&gt;</button></div>'
-      + '<div style="grid-area:src;display:flex;align-items:baseline;gap:12px"><div class="res-src" style="margin-top:0">Derived from the previous session</div><div class="res-sess" style="margin-left:auto;margin-top:0">Session: ' + srcDay + '</div></div></div>'
+      + '<div class="res-foot"><div class="res-src">Derived from the previous session</div>'
+      + '<div class="res-sess">Session: ' + srcDay + '</div></div></div>'
       + (rows ? '<div class="res-scroll"><table class="res"><thead><tr><th>Symbol</th><th class="num">Open</th><th class="num">Close</th><th>Opened</th><th>Closed</th><th>Return</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
              : '<div class="res-empty">No closed positions.</div>');
     body.querySelectorAll('.res-nav button').forEach(function(b){

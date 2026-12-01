@@ -59,14 +59,12 @@
   }
 
   function head(dateHtml, totalHtml){
-    return '<div class="res-head" style="display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"t tot nav" "src src src";column-gap:10px;row-gap:4px;align-items:start;margin-bottom:16px">' +
-      '<div style="grid-area:t;min-width:0"><div class="res-title" style="max-width:none;white-space:nowrap">Trade results<div class="res-date">' + dateHtml + '</div></div></div>' +
-      '<div class="res-total" style="grid-area:tot;margin:0">' + totalHtml + '</div>' +
-      '<div class="res-nav" style="grid-area:nav;margin:0"><button type="button" data-o="1">&lt;</button><button type="button" data-o="-1">&gt;</button></div>' +
-      (curSrc ? '<div style="grid-area:src;display:flex;align-items:baseline;gap:12px">' +
-        '<div class="res-src" style="font-size:10.5px;font-weight:400;letter-spacing:.02em;color:#8a8a99">Derived from the previous session</div>' +
-        '<div class="res-sess" style="margin-left:auto;white-space:nowrap;font-size:10.5px;font-weight:400;letter-spacing:.02em;color:#8a8a99">Session: ' + curSrc + '</div>' +
-        '</div>' : '') +
+    return '<div class="res-head">' +
+      '<div class="res-title">Trade results<div class="res-date">' + dateHtml + '</div></div>' +
+      '<div class="res-total">' + totalHtml + '</div>' +
+      '<div class="res-nav"><button type="button" data-o="1">&lt;</button><button type="button" data-o="-1">&gt;</button></div>' +
+      (curSrc ? '<div class="res-foot"><div class="res-src">Derived from the previous session</div>' +
+        '<div class="res-sess">Session: ' + curSrc + '</div></div>' : '') +
       '</div>';
   }
 
