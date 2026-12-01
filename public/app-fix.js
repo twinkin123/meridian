@@ -52,8 +52,8 @@
 
   function head(dateHtml, totalHtml){
     return '<div class="res-head"><div><div class="res-title">Trade results<div class="res-date">' + dateHtml + '</div>' +
-      (curSrc ? '<div class="res-src">Derived from the previous day\'s session</div>' : '') +
-      (curSrc ? '<div class="res-sess">Session: ' + curSrc + '</div>' : '') +
+      (curSrc ? '<div class="res-src" style="display:block;margin-top:4px;font-size:11px;font-weight:400;letter-spacing:.01em;color:#8a8a99;text-transform:none;line-height:1.35">Derived from the previous day\'s session</div>' : '') +
+      (curSrc ? '<div class="res-sess" style="display:block;margin-top:2px;font-size:10.5px;font-weight:400;letter-spacing:.09em;color:#8a8a99;text-transform:uppercase">Session: ' + curSrc + '</div>' : '') +
       '</div></div>' +
       '<div class="res-total">' + totalHtml + '</div>' +
       '<div class="res-nav"><button type="button" data-o="1">&lt;</button><button type="button" data-o="-1">&gt;</button></div></div>';
