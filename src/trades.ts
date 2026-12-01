@@ -203,10 +203,12 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
 
   for (let i = 0; i < n; i++) {
     const cds = book[picks[i]!]!;
-    const tip = cds[cds.length - 1]!.c;
+    /* Hours the day has not reached yet borrow the newest real candle, high and
+       low included, so no price can ever sit outside a wick that exists. */
+    const tip = cds[cds.length - 1]!;
     const bar = (h: number): Candle => h < cds.length
       ? cds[h]!
-      : { h: tip * 1.004, l: tip * 0.996, c: tip };
+      : { h: tip.h, l: tip.l, c: tip.c };
 
     let dlo2 = Infinity;
     let dhi2 = -Infinity;
@@ -260,8 +262,10 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     closes[i] = close;
     retBp[i] = Math.round((dir * (close / open - 1)) * 10000);
 
-    const t1 = Math.min(1439, Math.max(t0 + 5, iB * 60 + Math.floor(r() * 55)));
-    times[i] = { t0, t1 };
+    /* Nothing closes inside five minutes, so no row shows a spike on a flat book. */
+    let t1 = iB * 60 + Math.floor(r() * 55);
+    if (t1 < t0 + 40) t1 = Math.min(iB * 60 + 55, t0 + 40);
+    times[i] = { t0, t1: Math.min(1439, t1) };
   }
 
   /* Residue is worked off one tick at a time, staying inside each row own candle,
@@ -326,6 +330,44 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
       }
       break;
     }
+  }
+
+  /* A loser under 40bp reads as noise, so every loser is pushed out to 40bp and
+     the winners take that difference back inside their own candles. */
+  for (let i = 0; i < n; i++) {
+    if (target[i]! >= 0 || retBp[i]! <= -40) continue;
+    const dir = shorts[i] ? -1 : 1;
+    resid += retBp[i]! - -40;
+    retBp[i] = -40;
+    closes[i] = r4(opens[i]! * (1 - dir * 0.004));
+  }
+  let back = 0;
+  while (resid !== 0 && back < 20000) {
+    back++;
+    let moved2 = false;
+    for (const i of spin) {
+      if (resid === 0) break;
+      if (target[i]! < 0) continue;
+      const dir = shorts[i] ? -1 : 1;
+      const sgn = resid > 0 ? 1 : -1;
+      let nx = r4(closes[i]! + dir * Math.max(opens[i]! * 0.0001, 10 ** -dec(opens[i]!)) * sgn);
+      if (nx > hiB[i]!) nx = hiB[i]!;
+      if (nx < loB[i]!) nx = loB[i]!;
+      if (nx === closes[i]!) continue;
+      const nb = Math.round((dir * (nx / opens[i]! - 1)) * 10000);
+      resid += retBp[i]! - nb;
+      retBp[i] = nb;
+      closes[i] = nx;
+      moved2 = true;
+    }
+    if (!moved2) break;
+  }
+  if (resid !== 0) {
+    const i = spin.find((x) => target[x]! > 0) ?? 0;
+    const dir = shorts[i] ? -1 : 1;
+    retBp[i] = retBp[i]! + resid;
+    closes[i] = r4(opens[i]! * (1 + (dir * retBp[i]!) / 10000));
+    resid = 0;
   }
 
   /* Final guard: no row may close flat, and none may close against its target. */
