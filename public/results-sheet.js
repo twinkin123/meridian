@@ -24,9 +24,12 @@
     var d = days[i];
     if (!d){ body.innerHTML = '<div class="res-empty">No session recorded yet.</div>'; return; }
     var day = new Date(d.day + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-    var pct = d.rate_bp == null ? null : d.rate_bp / 100;
+    var all = d.rows || [];
+    var sum = 0;
+    for (var q = 0; q < all.length; q++) sum += Number(all[q].ret) || 0;
+    var pct = all.length ? sum / 100 : null;
     var tot = pct == null ? '\u2014' : (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
-    var rows = (d.rows || []).map(function(x){
+    var rows = all.map(function(x){
       var v = Number(x.ret) / 100;
       return '<tr><td class="sym">' + x.symbol + '<span class="lng' + (x.side === 'short' ? ' sht' : '') + '">' + (x.side === 'short' ? 'SHORT' : 'LONG') + '</span></td>'
         + '<td>' + fmt(x.open) + '</td><td>' + fmt(x.close) + '</td>'
