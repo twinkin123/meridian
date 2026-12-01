@@ -407,6 +407,28 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     closes[big] = r4(opens[big]! * (1 + (dir * v) / 10000));
   }
 
+  /* The settle above can drag a small winner back under the floor, so anything
+     left short is pushed out again and the difference is handed to the largest
+     row. That keeps the floor, the cap and the day total true at the same time. */
+  for (let i = 0; i < n; i++) {
+    if (Math.abs(retBp[i]!) >= 40) continue;
+    const dir = shorts[i] ? -1 : 1;
+    const sg = target[i]! >= 0 ? 1 : -1;
+    const v = sg * 40;
+    const delta2 = retBp[i]! - v;
+    retBp[i] = v;
+    closes[i] = r4(opens[i]! * (1 + (dir * v) / 10000));
+    let big2 = -1;
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      if (big2 < 0 || Math.abs(retBp[j]!) > Math.abs(retBp[big2]!)) big2 = j;
+    }
+    if (big2 < 0) continue;
+    const d2 = shorts[big2] ? -1 : 1;
+    retBp[big2] = retBp[big2]! + delta2;
+    closes[big2] = r4(opens[big2]! * (1 + (d2 * retBp[big2]!) / 10000));
+  }
+
   const rows: Row[] = picks.map((c, i) => ({
     symbol: c,
     side: shorts[i] ? 'short' : 'long',
