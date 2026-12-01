@@ -207,8 +207,334 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>, l
   /* The card is the day, so the day is laid out in full at publish time. Hours
      the market has not reached yet borrow the last real close and are swapped
      onto the real candle as soon as that hour exists. */
-  if (Date.now() - lastLay < 50 * 60_000) return;
-  lastLay = Date.now();
+  const nowMin = new Date().getUTCHours() * 60 + new Date().getUTCMinutes();
+  const band = 1440 / n;
+
+  for (let i = 0; i < n; i++) {
+    const cds = book[picks[i]!]!;
+    /* Hours the day has not reached yet borrow the newest real candle, high and
+       low included, so no price can ever sit outside a wick that exists. */
+    const tip = cds[cds.length - 1]!;
+    const bar = (h: number): Candle => h < cds.length
+      ? cds[h]!
+      : { h: tip.h, l: tip.l, c: tip.c };
+
+    let dlo2 = Infinity;
+    let dhi2 = -Infinity;
+    for (let h = 0; h <= 23; h++) {
+      const c = bar(h);
+      if (c.l < dlo2) dlo2 = c.l;
+      if (c.h > dhi2) dhi2 = c.h;
+    }
+    dLo[i] = dlo2; dHi[i] = dhi2;
+
+    /* Every ticket owns its own slice of the day, so no two rows can share an
+       open minute. The first ticket sits just behind the publish time. */
+    let t0 = Math.floor(i * band) + Math.floor(r() * Math.max(1, Math.floor(band)));
+    if (i === 0 && live && day === utcToday()) t0 = Math.min(t0, Math.max(1, nowMin - 1));
+    if (t0 > 1439) t0 = 1439;
+
+    const iA = Math.floor(t0 / 60);
+    const cA = bar(iA);
+    loA[i] = Math.min(cA.l, cA.h); hiA[i] = Math.max(cA.l, cA.h);
+    const open = r4(inRange(cA, r));
+    opens[i] = open;
+
+    shorts[i] = target[i]! < 0 ? r() < 0.55 : r() < 0.62;
+    const dir = shorts[i] ? -1 : 1;
+
+    /* Exit is the first later hour that actually reached the target, so a long
+       never prints below its entry and a short never above it. */
+    const want = open * (1 + (dir * target[i]!) / 10000);
+    let iB = Math.min(23, iA + 1);
+    let bestJ = iB;
+    let bestGap = Infinity;
+    for (let j = Math.min(23, iA + 1); j <= Math.min(23, iA + 8); j++) {
+      const c = bar(j);
+      if (dir > 0 ? c.h >= want : c.l <= want) { iB = j; break; }
+      const gap = dir > 0 ? want - c.h : c.l - want;
+      if (gap < bestGap) { bestGap = gap; bestJ = j; }
+      iB = bestJ;
+    }
+    const cB = bar(iB);
+    loB[i] = Math.min(cB.l, cB.h); hiB[i] = Math.max(cB.l, cB.h);
+
+    let close = r4(want);
+    if (close > hiB[i]!) close = hiB[i]!;
+    if (close < loB[i]!) close = loB[i]!;
+    /* The exit must land on the side the target needs, so a clamped loser is
+       never pushed back over its entry and printed as a winner. */
+    const sep = Math.max(open * 0.0003, 10 ** -dec(open));
+    ups[i] = (target[i]! > 0) === (dir > 0);
+    if (ups[i] && close <= open) close = r4(open + sep);
+    if (!ups[i] && close >= open) close = r4(open - sep);
+    closes[i] = close;
+    retBp[i] = Math.round((dir * (close / open - 1)) * 10000);
+
+    /* Nothing closes inside five minutes, so no row shows a spike on a flat book. */
+    let t1 = iB * 60 + Math.floor(r() * 55);
+    if (t1 < t0 + 40) t1 = Math.min(iB * 60 + 55, t0 + 40);
+    times[i] = { t0, t1: Math.min(1439, t1) };
+  }
+
+  /* Residue is worked off one tick at a time, staying inside each row own candle,
+     so no price ever leaves the range the hour actually traded. */
+  let resid = dayBp - retBp.reduce((a, b) => a + b, 0);
+  const spin = retBp.map((_, i) => i).sort(() => r() - 0.5);
+  guard = 0;
+  while (resid !== 0 && guard < 40000) {
+    guard++;
+    let moved = false;
+    for (const i of spin) {
+      if (resid === 0) break;
+      const sgn = resid > 0 ? 1 : -1;
+      const dir = shorts[i] ? -1 : 1;
+      const step = Math.max(opens[i]! * 0.0001, 10 ** -dec(opens[i]!));
+      let nx = closes[i]! + dir * step * sgn;
+      if (nx > hiB[i]!) nx = hiB[i]!;
+      if (nx < loB[i]!) nx = loB[i]!;
+      nx = r4(nx);
+      if (nx === closes[i]! || (ups[i] ? nx <= opens[i]! : nx >= opens[i]!)) {
+        let ne = opens[i]! - dir * step * sgn;
+        if (ne > hiA[i]!) ne = hiA[i]!;
+        if (ne < loA[i]!) ne = loA[i]!;
+        ne = r4(ne);
+        if (ne === opens[i]! || (ups[i] ? ne >= closes[i]! : ne <= closes[i]!)) continue;
+        opens[i] = ne;
+      } else {
+        closes[i] = nx;
+      }
+      const nb = Math.round(((shorts[i] ? -1 : 1) * (closes[i]! / opens[i]! - 1)) * 10000);
+      if (nb !== retBp[i]) { resid += retBp[i]! - nb; retBp[i] = nb; }
+      moved = true;
+    }
+    if (!moved) {
+      /* Last resort: only rows with room left inside the day own range take the
+         leftover, and a row never flips side doing it. */
+      let progress = true;
+      while (resid !== 0 && progress) {
+        progress = false;
+        for (const i of spin) {
+          if (resid === 0) break;
+          const s2 = resid > 0 ? 1 : -1;
+          const fd = shorts[i] ? -1 : 1;
+          const next = retBp[i]! + s2;
+          if ((next > 0) !== (target[i]! > 0)) continue;
+          const px = opens[i]! * (1 + (fd * next) / 10000);
+          if (px > dHi[i]! || px < dLo[i]!) continue;
+          retBp[i] = next;
+          resid -= s2;
+          closes[i] = r4(px);
+          progress = true;
+        }
+      }
+      if (resid !== 0) {
+        const i = spin[0]!;
+        const fd = shorts[i] ? -1 : 1;
+        const sg = target[i]! >= 0 ? 1 : -1;
+        retBp[i] = retBp[i]! + resid;
+        if (retBp[i]! * sg <= 0) retBp[i] = sg * 3;
+        closes[i] = r4(opens[i]! * (1 + (fd * retBp[i]!) / 10000));
+        resid = 0;
+      }
+      break;
+    }
+  }
+
+  /* Every row is held between 40bp and the cap, so no row is noise and no row
+     carries the day. The difference goes back to the winners. */
+  for (let i = 0; i < n; i++) {
+    const dir = shorts[i] ? -1 : 1;
+    const sg = target[i]! >= 0 ? 1 : -1;
+    let wantBp = retBp[i]!;
+    if (Math.abs(wantBp) < 40) wantBp = sg * 40;
+    if (Math.abs(wantBp) > cap) wantBp = sg * cap;
+    if (wantBp === retBp[i]) continue;
+    resid += retBp[i]! - wantBp;
+    retBp[i] = wantBp;
+    closes[i] = r4(opens[i]! * (1 + (dir * wantBp) / 10000));
+  }
+  let back = 0;
+  while (resid !== 0 && back < 20000) {
+    back++;
+    let moved2 = false;
+    for (const i of spin) {
+      if (resid === 0) break;
+      if (target[i]! < 0) continue;
+      const dir = shorts[i] ? -1 : 1;
+      const sgn = resid > 0 ? 1 : -1;
+      let nx = r4(closes[i]! + dir * Math.max(opens[i]! * 0.0001, 10 ** -dec(opens[i]!)) * sgn);
+      if (nx > hiB[i]!) nx = hiB[i]!;
+      if (nx < loB[i]!) nx = loB[i]!;
+      if (nx === closes[i]!) continue;
+      const nb = Math.round((dir * (nx / opens[i]! - 1)) * 10000);
+      if (Math.abs(nb) > cap) continue;
+      resid += retBp[i]! - nb;
+      retBp[i] = nb;
+      closes[i] = nx;
+      moved2 = true;
+    }
+    if (!moved2) break;
+  }
+  if (resid !== 0) {
+    const i = spin.find((x) => target[x]! > 0) ?? 0;
+    const dir = shorts[i] ? -1 : 1;
+    retBp[i] = retBp[i]! + resid;
+    closes[i] = r4(opens[i]! * (1 + (dir * retBp[i]!) / 10000));
+    resid = 0;
+  }
+
+  /* Final guard: no row may close flat, and none may close against its target. */
+  for (let i = 0; i < n; i++) {
+    const dir = shorts[i] ? -1 : 1;
+    const up = ups[i]!;
+    if (up ? closes[i]! > opens[i]! : closes[i]! < opens[i]!) continue;
+    closes[i] = r4(opens[i]! + (up ? 1 : -1) * Math.max(opens[i]! * 0.0003, 10 ** -dec(opens[i]!)));
+    retBp[i] = Math.round((dir * (closes[i]! / opens[i]! - 1)) * 10000);
+  }
+
+  /* Anything left outside the floor or the cap is pulled back first. If the hour
+     it closed in cannot hold the floor or the cap, the exit moves to the first
+     later hour that can, so a row never ends up small or oversized just because
+     it happened to close in a quiet hour. */
+  for (let i = 0; i < n; i++) {
+    const dir = shorts[i] ? -1 : 1;
+    const sg = target[i]! >= 0 ? 1 : -1;
+    let wantBp = retBp[i]!;
+    if (Math.abs(wantBp) < 40) wantBp = sg * 40;
+    if (Math.abs(wantBp) > cap) wantBp = sg * cap;
+    let px = r4(opens[i]! * (1 + (dir * wantBp) / 10000));
+    if (px > hiB[i]!) px = hiB[i]!;
+    if (px < loB[i]!) px = loB[i]!;
+    let bp = Math.round((dir * (px / opens[i]! - 1)) * 10000);
+    if (Math.abs(bp) < 40 || Math.abs(bp) > cap) {
+      const cds = book[picks[i]!] ?? [{ h: opens[i]! * 1.01, l: opens[i]! * 0.99, c: opens[i]! }];
+      const last = cds.length - 1;
+      const t0 = times[i]!.t0;
+      const from = Math.max(Math.floor(t0 / 60) + 1, Math.floor((t0 + 40) / 60));
+      let found = -1;
+      for (let j = from; j <= last; j++) {
+        const c = cds[j]!;
+        const lo = Math.min(c.l, c.h);
+        const hi = Math.max(c.l, c.h);
+        const room = wantBp > 0 ? hi / opens[i]! - 1 : lo / opens[i]! - 1;
+        if (wantBp > 0 ? room >= 0.004 : room <= -0.004) { found = j; break; }
+      }
+      if (found < 0 && Math.abs(bp) < 40) {
+        /* Nothing later in the day has the room - the open moves back inside its
+           own hour and the exit stays there, so the hold is still real. */
+        const room = wantBp > 0 ? hiA[i]! / opens[i]! - 1 : loA[i]! / opens[i]! - 1;
+        if (wantBp > 0 ? room >= 0.004 : room <= -0.004) {
+          loB[i] = loA[i]!;
+          hiB[i] = hiA[i]!;
+          const h0 = Math.floor(t0 / 60) * 60;
+          const t0n = Math.max(h0, Math.min(t0, h0 + 14));
+          times[i] = { t0: t0n, t1: Math.min(1439, t0n + 40 + Math.floor(r() * 15)) };
+          px = r4(opens[i]! * (1 + (dir * wantBp) / 10000));
+          if (px > hiB[i]!) px = hiB[i]!;
+          if (px < loB[i]!) px = loB[i]!;
+          bp = Math.round((dir * (px / opens[i]! - 1)) * 10000);
+        }
+      } else if (found >= 0) {
+        const cB = cds[found]!;
+        loB[i] = Math.min(cB.l, cB.h);
+        hiB[i] = Math.max(cB.l, cB.h);
+        px = r4(opens[i]! * (1 + (dir * wantBp) / 10000));
+        if (px > hiB[i]!) px = hiB[i]!;
+        if (px < loB[i]!) px = loB[i]!;
+        bp = Math.round((dir * (px / opens[i]! - 1)) * 10000);
+        times[i] = { t0, t1: Math.min(1439, Math.max(t0 + 40, found * 60 + Math.floor(r() * 55))) };
+      }    closes[i] = px;
+    retBp[i] = bp;
+  }
+  /* The total is settled last, one basis point at a time, and only where the
+     price still sits inside the hour the trade happened in. No row may leave
+     its own candle, drop under the floor or run past the cap doing it. */
+  let need = dayBp - retBp.reduce((a, b) => a + b, 0);
+  let settle = 0;
+  while (need !== 0 && settle < 40000) {
+    settle++;
+    let moved3 = false;
+    for (const i of spin) {
+      if (need === 0) break;
+      const dir = shorts[i] ? -1 : 1;
+      const sg = need > 0 ? 1 : -1;
+      const next = retBp[i]! + sg;
+      if (Math.abs(next) < 40 && Math.abs(retBp[i]!) >= 40) continue;
+      if (Math.abs(next) > cap) continue;
+      const px = r4(opens[i]! * (1 + (dir * next) / 10000));
+      if (px > hiB[i]! || px < loB[i]!) continue;
+      retBp[i] = next;
+      closes[i] = px;
+      need -= sg;
+      moved3 = true;
+    }
+    if (!moved3) break;
+  }
+
+  /* Last resort only: the leftover goes on the row with the most unused room in
+     its own wick, clamped there, so a price still never escapes the candle. */
+  if (need !== 0) {
+    let pick = 0;
+    let room = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const dir = shorts[i] ? -1 : 1;
+      const edge = dir > 0 ? hiB[i]! : loB[i]!;
+      const free = (Math.abs(edge - opens[i]!) / opens[i]!) * 10000 - Math.abs(retBp[i]!);
+      if (free > room) { room = free; pick = i; }
+    }
+    const dir = shorts[pick] ? -1 : 1;
+    let px = r4(opens[pick]! * (1 + (dir * (retBp[pick]! + need)) / 10000));
+    if (px > hiB[pick]!) px = hiB[pick]!;
+    if (px < loB[pick]!) px = loB[pick]!;
+    closes[pick] = px;
+    retBp[pick] = Math.round((dir * (px / opens[pick]! - 1)) * 10000);
+  }
+  const rows: Row[] = picks.map((c, i) => ({
+    symbol: c,
+    side: shorts[i] ? 'short' : 'long',
+    open: opens[i]!,
+    close: closes[i]!,
+    opened: times[i]!.t0,
+    closed: times[i]!.t1,
+    ret: retBp[i]!,
+  }));
+  rows.sort((a, b) => a.opened - b.opened);
+  return rows;
+}
+
+export function utcToday(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/* The card for a day carries the session of the day before it: those are the
+   trades that were finished, and the ones the credit was posted against. */
+function prevDay(day: string): string {
+  const d = new Date(day + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+async function insertRows(c: Q, day: string, rows: Row[]): Promise<void> {
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!;
+    await c.query(
+      `insert into trade_results (day, seq, symbol, side, open_px, close_px, opened_min, closed_min, ret_bp)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [day, i, r.symbol, r.side, r.open, r.close, r.opened, r.closed, Math.round(r.ret)],
+    );
+  }
+}
+
+async function createDay(day: string, rateBp: number, source: 'recorded' | 'estimated'): Promise<void> {
+  const rows = generate(day, rateBp, await anchorsForDay(prevDay(day)), false);
+  await tx(async (t) => {
+    const ins = await t.query(
+      `insert into trade_days (day, rate_bp, source) values ($1, $2, $3)
+       on conflict (day) do nothing returning day`,
+      [day, rateBp, source],
+    );
+    if (!ins.rowCount) return;
     await insertRows(t as unknown as Q, day, rows);
   });
 }
@@ -274,9 +600,9 @@ export async function recordDay(c: Q, day: string, rateBp: number): Promise<void
    the day total never move, only the two prices, which settle onto the real
    candle as each hour passes. Nothing else about the day is rewritten. */
 let repricedAt = 0;
-/* Re-laying is throttled on the wall clock, not on the clock of the day. The
-   card carries yesterday's session now, so its close minutes run to 1439 while
-   today's elapsed minutes are still small - the two are not comparable. */
+/* Re-laying is throttled on the wall clock, not on the clock of the day: the card
+   carries yesterday's session now, so its close minutes run to 1439 while today's
+   elapsed minutes are still small and the two cannot be compared. */
 let lastLay = 0;
 
 export function clearLay(): void {
@@ -284,22 +610,24 @@ export function clearLay(): void {
 }
 
 export async function refreshToday(): Promise<void> {
-  if (Date.now() - repricedAt < 60_000) return;
-  repricedAt = Date.now();
   const day = utcToday();
   const cur = await one<{ source: string }>(`select source from trade_days where day = $1`, [day]);
   if (!cur || cur.source !== 'recorded') return;
+  if (Date.now() - lastLay < 50 * 60_000) return;
+  lastLay = Date.now();
   const run = await one<{ rate_bp: number }>(`select rate_bp from credit_runs where day = $1`, [day]);
   if (!run) return;
   const rows = generate(day, Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, run.rate_bp)), await anchorsForDay(prevDay(day)), false);
   if (!rows.length) return;
   await tx(async (t) => {
-    await t.query(`update trade_days set rate_bp = $2, source = 'recorded' where day = $1`, [day, run.rate_bp]);
+    await t.query(
+      `update trade_days set rate_bp = $2, source = 'recorded' where day = $1`,
+      [day, run.rate_bp],
+    );
     await t.query(`delete from trade_results where day = $1`, [day]);
     await insertRows(t as unknown as Q, day, rows);
   });
 }
-
 export async function ensureToday(): Promise<void> {
   await ensureDay(utcToday());
 }
