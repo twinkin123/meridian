@@ -1,4 +1,4 @@
-﻿import { Router } from 'express';
+import { Router } from 'express';
 
 /** CoinGecko ids the ticker needs, and the path-safe symbol each maps to. */
 export const SYM: Record<string, string> = {
@@ -46,8 +46,11 @@ const histCache = new Map<string, { at: number; map: Record<string, Bar[]> }>();
 
 /** Hourly candles for a UTC day, so a row can be priced at its own timestamp. */
 export async function candlesOn(day: string): Promise<Record<string, Bar[]>> {
+  /* Today is still being written, so its candles go stale in seconds. Past days
+     are finished and can sit for the hour. */
   const hit = histCache.get(day);
-  if (hit && Date.now() - hit.at < 3_600_000) return hit.map;
+  const ttl = day === new Date().toISOString().slice(0, 10) ? 60_000 : 3_600_000;
+  if (hit && Date.now() - hit.at < ttl) return hit.map;
   const start = Date.parse(day + "T00:00:00Z");
   if (!Number.isFinite(start)) return {};
   const out: Record<string, Bar[]> = {};
