@@ -1,7 +1,7 @@
 import { pool, tx } from '../db.js';
 import { post } from '../ledger/post.js';
 import { notify, usdStr } from '../notify.js';
-import { recordDay } from '../trades.js';
+import { layDay, recordLaid } from '../trades.js';
 import { freezeLevel } from '../recon.js';
 
 const MIN_BP = 100;
@@ -20,7 +20,7 @@ type Stake = { id: string; asset: string; usd_at_det: string };
  *
  * Credit is paid on locked principal only. Idle available balance earns
  * nothing, so a user with no open stake gets nothing that day. The gross rate
- * is drawn from the 1-2.5% band and the platform keeps FEE_BP of it; the
+ * is the total the card lays, always inside the 1-2.5% band, and the platform keeps FEE_BP of it; the
  * remainder is what the user receives.
  *
  * With auto-compound on, each stake keeps its own profit and the row simply
@@ -31,14 +31,18 @@ export async function runDailyCredit(day = new Date()): Promise<CreditResult> {
   /* Credit always posts, freeze or not: it is the product, and a skipped day
      leaves a gap in the rate history that never gets filled. */
   const key = day.toISOString().slice(0, 10);
-  let rateBp = MIN_BP + Math.floor(Math.random() * (MAX_BP - MIN_BP + 1));
-  /* Never hand out yesterday's rate twice running - it reads as a stuck job. */
+  /* The card is laid first and its own total becomes the rate, so the credit can
+     never post a number the card does not show. */
   const prev = await pool.query<{ r: number | null }>(
     `select rate_bp r from credit_runs where day < $1::date order by day desc limit 1`, [key],
   );
-  for (let i = 0; i < 3 && prev.rows[0]?.r != null && rateBp === prev.rows[0]!.r; i++) {
-    rateBp = MIN_BP + Math.floor(Math.random() * (MAX_BP - MIN_BP + 1));
+  const prevBp = prev.rows[0]?.r ?? null;
+  let laid = await layDay(key, MIN_BP + Math.floor(Math.random() * (MAX_BP - MIN_BP + 1)));
+  /* Never hand out yesterday's rate twice running - it reads as a stuck job. */
+  for (let i = 0; i < 3 && prevBp != null && laid.bp === prevBp; i++) {
+    laid = await layDay(key, MIN_BP + Math.floor(Math.random() * (MAX_BP - MIN_BP + 1)));
   }
+  const rateBp = laid.bp;
 
   /* Level 1 means "start no new 30-day locks", so compounding holds off and the
      credit vests instead. The money still arrives, it just does not extend a lock. */

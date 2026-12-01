@@ -598,6 +598,26 @@ export async function recordDay(c: Q, day: string, rateBp: number): Promise<void
   await insertRows(c, day, rows);
 }
 
+/* The card is laid first and its own total becomes the rate. The number the
+   credit posts is therefore always the number the card shows - nothing is drawn
+   and then matched afterwards. */
+export async function layDay(day: string, seedBp: number): Promise<{ bp: number; rows: Row[] }> {
+  const rows = generate(day, seedBp, await anchorsForDay(prevDay(day)), false);
+  const sum = rows.reduce((a, r) => a + r.ret, 0);
+  return { bp: Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, sum)), rows };
+}
+
+/* Writes a day that was already laid, so the rows on the card and the rate on the
+   run are the same object and cannot disagree. */
+export async function recordLaid(c: Q, day: string, rateBp: number, rows: Row[]): Promise<void> {
+  await c.query(
+    `insert into trade_days (day, rate_bp, source) values ($1, $2, 'recorded')
+     on conflict (day) do update set rate_bp = excluded.rate_bp, source = 'recorded'`,
+    [day, rateBp],
+  );
+  await c.query(`delete from trade_results where day = $1`, [day]);
+  await insertRows(c, day, rows);
+}
 /* Re-laying is throttled on the wall clock, not on the clock of the day: the card
    carries yesterday's session now, so its close minutes run to 1439 while today's
    elapsed minutes are still small and the two cannot be compared. */
