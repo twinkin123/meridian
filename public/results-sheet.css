@@ -54,5 +54,3 @@ html body .res-foot,html body .res-head > div:nth-child(4){grid-area:f!important
 html body .res-src{display:block;margin:0;font-size:11px;font-weight:400;letter-spacing:.02em;line-height:1.35;color:#8a8a99;text-transform:none;white-space:normal}
 html body .res-sess{display:block;margin:0 0 0 auto;font-size:11px;font-weight:400;letter-spacing:.02em;line-height:1.35;color:#8a8a99;text-transform:none;white-space:nowrap}
 html body .res-nav{grid-area:nav;margin:0;width:auto}
-html body table.res th{padding:0 8px 12px!important}
-html body table.res td{padding:11px 8px!important}
