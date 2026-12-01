@@ -56,7 +56,7 @@
       + '<div class="res-nav">'
       + '<button type="button" data-o="1"' + (i >= days.length - 1 ? ' disabled' : '') + '>&lt;</button>'
       + '<button type="button" data-o="-1"' + (i <= 0 ? ' disabled' : '') + '>&gt;</button></div>'
-      + '<div class="res-foot"><div class="res-src">Derived from the previous session</div>'
+      + '<div class="res-foot"><div class="res-src">Source: previous session</div>'
       + '<div class="res-sess">Session: ' + srcDay + '</div></div></div>'
       + (rows ? '<div class="res-scroll"><table class="res"><thead><tr><th>Symbol</th><th class="num">Open</th><th class="num">Close</th><th>Opened</th><th>Closed</th><th>Return</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
              : '<div class="res-empty">No closed positions.</div>');

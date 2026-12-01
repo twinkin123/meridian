@@ -63,7 +63,7 @@
       '<div class="res-title">Trade results<div class="res-date">' + dateHtml + '</div></div>' +
       '<div class="res-total">' + totalHtml + '</div>' +
       '<div class="res-nav"><button type="button" data-o="1">&lt;</button><button type="button" data-o="-1">&gt;</button></div>' +
-      (curSrc ? '<div class="res-foot"><div class="res-src">Derived from the previous session</div>' +
+      (curSrc ? '<div class="res-foot"><div class="res-src">Source: previous session</div>' +
         '<div class="res-sess">Session: ' + curSrc + '</div></div>' : '') +
       '</div>';
   }
