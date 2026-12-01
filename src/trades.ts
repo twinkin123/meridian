@@ -393,8 +393,10 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>, l
     retBp[i] = Math.round((dir * (closes[i]! / opens[i]! - 1)) * 10000);
   }
 
-  /* Anything left outside the floor or the cap is pulled back first, clamped
-     inside its own candle. */
+  /* Anything left outside the floor or the cap is pulled back first. If the hour
+     it closed in cannot hold the floor or the cap, the exit moves to the first
+     later hour that can, so a row never ends up small or oversized just because
+     it happened to close in a quiet hour. */
   for (let i = 0; i < n; i++) {
     const dir = shorts[i] ? -1 : 1;
     const sg = target[i]! >= 0 ? 1 : -1;
@@ -404,10 +406,35 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>, l
     let px = r4(opens[i]! * (1 + (dir * wantBp) / 10000));
     if (px > hiB[i]!) px = hiB[i]!;
     if (px < loB[i]!) px = loB[i]!;
+    let bp = Math.round((dir * (px / opens[i]! - 1)) * 10000);
+    if (Math.abs(bp) < 40 || Math.abs(bp) > cap) {
+      const cds = book[picks[i]!] ?? [{ h: opens[i]! * 1.01, l: opens[i]! * 0.99, c: opens[i]! }];
+      const last = cds.length - 1;
+      const t0 = times[i]!.t0;
+      const from = Math.max(Math.floor(t0 / 60) + 1, Math.floor((t0 + 40) / 60));
+      let found = -1;
+      for (let j = from; j <= last; j++) {
+        const c = cds[j]!;
+        const lo = Math.min(c.l, c.h);
+        const hi = Math.max(c.l, c.h);
+        const room = wantBp > 0 ? hi / opens[i]! - 1 : lo / opens[i]! - 1;
+        if (wantBp > 0 ? room >= 0.004 : room <= -0.004) { found = j; break; }
+      }
+      if (found >= 0) {
+        const cB = cds[found]!;
+        loB[i] = Math.min(cB.l, cB.h);
+        hiB[i] = Math.max(cB.l, cB.h);
+        px = r4(opens[i]! * (1 + (dir * wantBp) / 10000));
+        if (px > hiB[i]!) px = hiB[i]!;
+        if (px < loB[i]!) px = loB[i]!;
+        bp = Math.round((dir * (px / opens[i]! - 1)) * 10000);
+        const t1 = Math.min(1439, Math.max(t0 + 40, found * 60 + Math.floor(r() * 55)));
+        times[i] = { t0, t1 };
+      }
+    }
     closes[i] = px;
-    retBp[i] = Math.round((dir * (px / opens[i]! - 1)) * 10000);
+    retBp[i] = bp;
   }
-
   /* The total is settled last, one basis point at a time, and only where the
      price still sits inside the hour the trade happened in. No row may leave
      its own candle, drop under the floor or run past the cap doing it. */
