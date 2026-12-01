@@ -30,8 +30,16 @@
   if (!card) return;
   card.id = 'resCard';
 
-  function dec(v){ var d = 3 - Math.floor(Math.log10(Math.abs(v))); return Math.max(0, Math.min(8, d)); }
-  function fmt(v){ v = Number(v); if (!isFinite(v)) return '-'; if (v < 0.0001) return v.toExponential(2); return v.toFixed(dec(v)); }
+  function dec(v){ var d = 3 - Math.floor(Math.log10(Math.abs(v) || 1)); return Math.max(2, Math.min(8, d)); }
+  function fmt(v){
+    v = Number(v);
+    if (!isFinite(v)) return '-';
+    if (v !== 0 && Math.abs(v) < 0.0001) return v.toExponential(2);
+    var s = v.toFixed(dec(v));
+    var parts = s.split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return parts.join('.');
+  }
   function hhmm(m){ return pad(Math.floor(m / 60)) + ':' + pad(m % 60); }
 
   var days = [], offset = 0, cursor = null, hasMore = true, loading = false, lastSig = null;
@@ -52,10 +60,12 @@
 
   function head(dateHtml, totalHtml){
     return '<div class="res-head"><div><div class="res-title">Trade results<div class="res-date">' + dateHtml + '</div>' +
-      (curSrc ? '<div class="res-src" style="display:block;margin-top:4px;font-size:11px;font-weight:400;letter-spacing:.01em;color:#8a8a99;text-transform:none;line-height:1.35">Derived from the previous day\'s session</div>' : '') +
-      (curSrc ? '<div class="res-sess" style="display:block;margin-top:2px;font-size:10.5px;font-weight:400;letter-spacing:.09em;color:#8a8a99;text-transform:uppercase">Session: ' + curSrc + '</div>' : '') +
+      (curSrc ? '<div class="res-src" style="display:block;margin-top:4px;font-size:10.5px;font-weight:400;letter-spacing:.09em;color:#8a8a99;text-transform:uppercase">Derived from the previous day\'s session</div>' : '') +
       '</div></div>' +
+      '<div style="margin-left:auto;text-align:right;flex:none">' +
       '<div class="res-total">' + totalHtml + '</div>' +
+      (curSrc ? '<div class="res-sess" style="display:block;margin-top:2px;font-size:10.5px;font-weight:400;letter-spacing:.09em;color:#8a8a99;text-transform:uppercase;white-space:nowrap">Session: ' + curSrc + '</div>' : '') +
+      '</div>' +
       '<div class="res-nav"><button type="button" data-o="1">&lt;</button><button type="button" data-o="-1">&gt;</button></div></div>';
   }
 
