@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { pool, one } from '../../db.js';
-import { ensureDay, refreshToday, utcToday } from '../../trades.js';
+import { clearLay, ensureDay, refreshToday, utcToday } from '../../trades.js';
 
 export const results = Router();
 
@@ -24,6 +24,7 @@ results.get('/', async (req, res) => {
   ))!.d;
 
   await ensureDay(today);
+  if (req.query.force) clearLay();
   await refreshToday();
 
   const page = await pool.query<{ d: string }>(
