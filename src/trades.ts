@@ -775,7 +775,7 @@ export async function recordDay(c: Q, day: string, rateBp: number): Promise<void
   await insertRows(c, day, rows);
 }
 
-const MAX_ATTEMPTS = 8;
+const MAX_ATTEMPTS = 100;
 
 /** Every rule a published card must satisfy, checked before it is recorded. */
 function fits(rows: Row[], dayBp: number): boolean {
@@ -817,6 +817,9 @@ export async function layDay(day: string, seedBp: number): Promise<{ bp: number;
        costs nothing. */
     bp = MIN_RATE_BP + Math.floor(Math.random() * (ceil - MIN_RATE_BP + 1));
   }
+  /* Every attempt missed. One last draw with the repair passes enabled beats
+     publishing whatever the final random miss happened to be. */
+  rows = generate(day, bp, book, true);
   return { bp: clamp(rows.reduce((a, r) => a + r.ret, 0)), rows };
 }
 
