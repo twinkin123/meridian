@@ -370,21 +370,41 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     while (need !== 0 && guard++ < 20000) {
       const up = need > 0;
       const gap = Math.abs(need);
+      /* The nearest level on the needed side, taken from the correct end of the
+         ladder so a step down is a step, not a fall to the floor. A step that
+         does not overshoot is always preferred; only when every row would
+         overshoot is the smallest overshoot taken. */
       let pickI = -1;
       let pickLv = 0;
-      let pickD = Infinity;
+      let under = -1;
+      let underI = -1;
+      let underLv = 0;
+      let over = Infinity;
+      let overI = -1;
+      let overLv = 0;
       for (const i of order) {
         const cur = retBp[i]!;
+        const lad = ladder[i]!;
         let near: number | null = null;
-        for (const v of ladder[i]!) {
-          if (up ? v > cur : v < cur) { near = v; break; }
+        if (up) {
+          for (const v of lad) if (v > cur) { near = v; break; }
+        } else {
+          for (let k = lad.length - 1; k >= 0; k--) {
+            const v = lad[k]!;
+            if (v < cur) { near = v; break; }
+          }
         }
         if (near === null) continue;
         const d = Math.abs(near - cur);
-        if (d < pickD) { pickI = i; pickLv = near; pickD = d; }
-        if (pickD === 1 || pickD === gap) break;
+        if (d <= gap) {
+          if (d > under) { under = d; underI = i; underLv = near; }
+        } else if (d < over) {
+          over = d; overI = i; overLv = near;
+        }
       }
-      if (pickI < 0) return;
+      if (underI >= 0) { pickI = underI; pickLv = underLv; }
+      else if (overI >= 0) { pickI = overI; pickLv = overLv; }
+      else return;
       const mm = avail[pickI]!.get(pickLv);
       if (mm === undefined) { ladder[pickI] = ladder[pickI]!.filter((v) => v !== pickLv); continue; }
       const close = r4(pxAt(book[picks[pickI]!]!, mm));
