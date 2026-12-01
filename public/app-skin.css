@@ -825,3 +825,25 @@ html body .res-nav{grid-area:nav;margin:0;width:auto}
   html body table.res th:last-child,html body table.res td:last-child{padding-right:0!important}
   html body table.res td.sym .lng{display:block!important;width:max-content!important;margin:4px auto 0!important}
 }
+
+/* ticker: drop the mask (it forces a masked repaint every frame), fade with overlays instead */
+html body .tickers{
+  -webkit-mask-image:none!important;
+  mask-image:none!important;
+}
+html body .tickers::before,
+html body .tickers::after{
+  content:""!important;
+  position:absolute!important;
+  top:0!important;bottom:0!important;
+  width:26px!important;
+  pointer-events:none!important;
+  z-index:3!important;
+}
+html body .tickers::before{ left:0!important;  background:linear-gradient(90deg,#000,rgba(0,0,0,0))!important }
+html body .tickers::after { right:0!important; background:linear-gradient(270deg,#000,rgba(0,0,0,0))!important }
+@media (max-width:900px){
+  html body .tickers::before,html body .tickers::after{ width:16px!important }
+}
+/* let the browser demote the track instead of pinning a permanent layer */
+html body .main > .tickers .tickers-track{ will-change:auto!important }

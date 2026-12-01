@@ -134,13 +134,16 @@
           var px = card.querySelector('.px');
           if (!px) return;
           var v = px.querySelector('.v');
-          if (v) v.textContent = '$' + fmt(p.usd);
-          else if (px.childNodes[0]) px.childNodes[0].nodeValue = '$' + fmt(p.usd);
+          var _t = '$' + fmt(p.usd);
+          if (v) { if (v.textContent !== _t) v.textContent = _t; }
+          else if (px.childNodes[0] && px.childNodes[0].nodeValue !== _t) px.childNodes[0].nodeValue = _t;
           var em = px.querySelector('em');
           if (!em) return;
           var c = p.chg || 0;
-          em.textContent = (c >= 0 ? '+' : '') + c.toFixed(2) + '%';
-          em.className = c >= 0 ? 'up' : 'dn';
+          var _ct = (c >= 0 ? '+' : '') + c.toFixed(2) + '%';
+          if (em.textContent !== _ct) em.textContent = _ct;
+          var _cc = c >= 0 ? 'up' : 'dn';
+          if (em.className !== _cc) em.className = _cc;
         });
       })
       .catch(function(){
@@ -152,5 +155,5 @@
   paint();
   window.addEventListener('pageshow', paint);
   document.addEventListener('visibilitychange', function(){ if (!document.hidden) paint(); });
-  setInterval(paint, 1000);
+  setInterval(paint, 4000);
 })();
