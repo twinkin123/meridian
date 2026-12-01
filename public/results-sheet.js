@@ -51,12 +51,12 @@
         + '<td>' + hhmm(Number(x.opened)) + '</td><td>' + hhmm(Number(x.closed)) + '</td>'
         + '<td class="' + (v >= 0 ? 'pos' : 'neg') + '">' + (v >= 0 ? '+' : '') + v.toFixed(2) + '%</td></tr>';
     }).join('');
-    body.innerHTML = '<div class="res-head"><div><div class="res-title">Trade results<div class="res-date">' + day + '</div>'
-      + '<div class="res-src">Derived from the previous session</div></div></div>'
-      + '<div class="res-right"><div class="res-total' + (pct != null && pct < 0 ? ' dn' : '') + '">' + tot + '</div>'
-      + '<div class="res-sess">Session: ' + srcDay + '</div></div>'
+    body.innerHTML = '<div class="res-head" style="display:block"><div style="display:flex;align-items:flex-start;gap:10px"><div><div class="res-title">Trade results<div class="res-date">' + day + '</div></div></div>'
+      + '<div class="res-total' + (pct != null && pct < 0 ? ' dn' : '') + '" style="margin-left:auto">' + tot + '</div>'
       + '<div class="res-nav"><button type="button" data-o="1"' + (i >= days.length - 1 ? ' disabled' : '') + '>&lt;</button>'
       + '<button type="button" data-o="-1"' + (i <= 0 ? ' disabled' : '') + '>&gt;</button></div></div>'
+      + '<div style="display:flex;align-items:baseline;gap:12px;margin-top:4px"><div class="res-src">Derived from the previous session</div>'
+      + '<div class="res-sess" style="margin-left:auto;margin-top:0">Session: ' + srcDay + '</div></div></div>'
       + (rows ? '<div class="res-scroll"><table class="res"><thead><tr><th>Symbol</th><th class="num">Open</th><th class="num">Close</th><th>Opened</th><th>Closed</th><th>Return</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
              : '<div class="res-empty">No closed positions.</div>');
     body.querySelectorAll('.res-nav button').forEach(function(b){
