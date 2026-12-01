@@ -137,7 +137,9 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
 
   /* Only coins with real hourly candles are tradable, so every entry and exit
      sits inside the hour it happened in and can be checked on a chart. */
-  const syms = Object.keys(book).filter((s) => (book[s] ?? []).length > 0).sort();
+  /* Stablecoins are cash, not a position, so they are never traded here. */
+  const STABLE = ['USDC', 'USDT', 'DAI', 'FDUSD', 'TUSD'];
+  const syms = Object.keys(book).filter((s) => !STABLE.includes(s) && (book[s] ?? []).length > 0).sort();
   if (!syms.length) return [];
   const n = Math.min(syms.length, 4 + Math.floor(r() * 3));
 
