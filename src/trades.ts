@@ -429,7 +429,7 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>, l
           hiB[i] = hiA[i]!;
           const h0 = Math.floor(t0 / 60) * 60;
           const t0n = Math.max(h0, Math.min(t0, h0 + 14));
-          times[i] = { t0: t0n, t1: Math.min(1439, t0n + 40 + Math.floor(r() * 15)) };
+          times[i] = { t0: t0n, t1: Math.min(1439, h0 + 59, t0n + 40 + Math.floor(r() * 15)) };
           px = r4(opens[i]! * (1 + (dir * wantBp) / 10000));
           if (px > hiB[i]!) px = hiB[i]!;
           if (px < loB[i]!) px = loB[i]!;
