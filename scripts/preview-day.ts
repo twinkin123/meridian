@@ -1,4 +1,4 @@
-﻿import { close } from '../src/db.js';
+import { close } from '../src/db.js';
 import { minutesOn, SYM } from '../src/market.js';
 import { layDay } from '../src/trades.js';
 
@@ -26,7 +26,7 @@ if (loaded.length < 8) { console.log('under 8 symbols - generator would fall bac
 
 const laid = await layDay(day, want);
 const sum = laid.rows.reduce((a, r) => a + r.ret, 0);
-const cap = Math.max(60, Math.round(want / 2));
+const cap = Math.max(60, Math.round(want));
 
 console.log(`\nTrade results        ${day.toUpperCase()}`);
 console.log(`Session: ${pd}                       +${(sum / 100).toFixed(2)}%`);
@@ -44,9 +44,9 @@ const worst = Math.max(...laid.rows.map((r) => Math.max(dev(r, 'opened'), dev(r,
 A.push(['every price is the real print', worst <= 0.5 + 1e-9, 'worst ' + worst.toFixed(3) + ' tick']);
 A.push(['no stablecoin', laid.rows.every((r) => !['USDC','USDT','DAI'].includes(r.symbol)), '']);
 A.push(['holds >= 40 min', laid.rows.every((r) => r.closed >= r.opened + 40), '']);
-A.push(['holds <= 8h', laid.rows.every((r) => r.closed - r.opened <= 480), '']);
+A.push(['holds <= 24h', laid.rows.every((r) => r.closed - r.opened <= 1439), '']);
 A.push(['at least one loser', laid.rows.some((r) => r.ret < 0), String(laid.rows.filter((r) => r.ret < 0).length)]);
-A.push(['rows within 40..cap', laid.rows.every((r) => Math.abs(r.ret) >= 40 && Math.abs(r.ret) <= cap), 'cap ' + cap]);
+A.push(['rows within 20..cap', laid.rows.every((r) => Math.abs(r.ret) >= 20 && Math.abs(r.ret) <= cap), 'cap ' + cap]);
 A.push(['deterministic', JSON.stringify((await layDay(day, want)).rows) === JSON.stringify(laid.rows), '']);
 
 for (const [n, ok, note] of A) console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${n}${note ? '  [' + note + ']' : ''}`);

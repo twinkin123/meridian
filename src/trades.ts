@@ -10,12 +10,11 @@ const MAX_RATE_BP = 250;
    generator can never draw one even if the feed starts quoting one. */
 const STABLE = new Set(['USDC', 'USDT', 'DAI', 'FDUSD', 'TUSD']);
 
-const FLOOR_BP = 40;
+const FLOOR_BP = 20;
 const MIN_ROWS = 4;
 const MAX_ROWS = 6;
 const MAX_HOLD_MIN = 1439;
-/* A ticket is not carried past this; longer reads as a swing, not a session. */
-const MAX_HOLD_CAP = 480;
+
 const MIN_HOLD_MIN = 40;
 const DAY_MIN = 1440;
 
@@ -76,7 +75,9 @@ function seed(s: string): () => number {
 
 function dec(v: number): number {
   const d = 3 - Math.floor(Math.log10(Math.abs(v)));
-  return Math.max(0, Math.min(8, d));
+  /* Two decimals minimum. A whole-dollar price is 2-6bp per tick on BTC and ETH,
+     far coarser than the exchange and too coarse to land the last basis point. */
+  return Math.max(2, Math.min(8, d));
 }
 
 function r4(v: number): number {
@@ -168,39 +169,43 @@ function reachable(s: number[], t0: number, open: number, dir: number): { map: M
   return { map, room };
 }
 
-/* How much a coin actually ranged today, in basis points of its own price. A coin
-   that barely moved cannot carry a ticket, so it is never offered one. */
-function spanBp(s: number[]): number {
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (let m = 0; m < s.length; m++) {
-    const p = s[m]!;
-    if (!(p > 0)) continue;
-    if (p < lo) lo = p;
-    if (p > hi) hi = p;
+/* The biggest move a coin makes from any entry inside the hold cap, in basis
+   points. Daily range is not enough: a coin can range all day and still be flat
+   in every window it is given, and a flat window cannot carry a ticket. */
+function swing(s: number[]): number {
+  let best = 0;
+  for (let t0 = 0; t0 + MIN_HOLD_MIN < MAX_HOLD_MIN; t0 += 30) {
+    const op = pxAt(s, t0);
+    if (!(op > 0)) continue;
+    const end = MAX_HOLD_MIN;
+    for (let m = t0 + MIN_HOLD_MIN; m <= end; m++) {
+      const p = pxAt(s, m);
+      if (!(p > 0)) continue;
+      const d = Math.abs(p / op - 1) * 10000;
+      if (d > best) best = d;
+    }
   }
-  if (!(lo > 0) || !(hi > lo)) return 0;
-  return ((hi - lo) / ((hi + lo) / 2)) * 10000;
+  return best;
 }
 
 function generate(day: string, rateBp: number, book: Series, _live = true): Row[] {
   const r = seed(day);
   const dayBp = Math.max(MIN_RATE_BP, Math.min(MAX_RATE_BP, Math.round(rateBp)));
+  const cap = Math.max(60, Math.round(dayBp));
 
   const pool = Object.keys(book)
     .filter((s) => !STABLE.has(s) && (book[s] ?? []).some((v) => v > 0))
-    .map((s) => [s, spanBp(book[s]!)] as [string, number])
+    .map((s) => [s, swing(book[s]!)] as [string, number])
     .sort((x, y) => y[1] - x[1]);
   if (!pool.length) return [];
 
   const n = Math.min(pool.length, MIN_ROWS + Math.floor(r() * (MAX_ROWS - MIN_ROWS + 1)));
 
-  /* The bar is relaxed only until enough coins clear it, and the widest movers
-     are kept, so a session is built from coins that could plausibly have been
-     traded rather than from whatever happened to be listed. */
+  /* A coin has to be able to move the floor inside the cap somewhere in the day,
+     or no entry can give it a ticket. The bar is relaxed only if too few clear. */
   let syms: string[] = [];
-  for (const bar of [200, 160, 130, 100, 70, 0]) {
-    syms = pool.filter(([, span]) => span >= bar).map(([s]) => s);
+  for (const bar of [cap, Math.round(cap * 0.8), FLOOR_BP, 0]) {
+    syms = pool.filter(([, sw]) => sw >= bar).map(([s]) => s);
     if (syms.length >= n) break;
   }
   if (syms.length < MIN_ROWS) syms = pool.map(([s]) => s);
@@ -246,7 +251,6 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
       : Math.max(FLOOR_BP, Math.round((30 + r() * 90) * scale));
   }
 
-  const cap = Math.max(60, Math.round(dayBp / 2));
   for (let i = 0; i < n; i++) {
     if (target[i]! > cap) target[i] = cap;
     if (target[i]! < -cap) target[i] = -cap;
@@ -275,6 +279,7 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     let bestOpen = 0;
     let bestRoom = -Infinity;
     let bestMap = new Map<number, number>();
+    let bestScore = Infinity;
     for (let k = 0; k < 10; k++) {
       const t0 = lo + Math.floor(r() * Math.max(1, hi - lo + 1));
       const op = r4(pxAt(s, t0));
@@ -286,15 +291,21 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
         bestOpen = op;
         bestMap = map;
       }
-      if (room >= Math.abs(target[i]!)) {
-        bestT0 = t0;
-        bestOpen = op;
-        bestMap = map;
-        break;
+      /* A window that jumps straight past the target in one gap has no rungs to
+         settle on, so a window that spans the target with real levels wins. */
+      if (room >= FLOOR_BP && map.size >= 12) {
+        const score = Math.abs(room - Math.abs(target[i]!));
+        if (score < bestScore) {
+          bestScore = score;
+          bestT0 = t0;
+          bestOpen = op;
+          bestMap = map;
+        }
+        if (score <= 2) break;
       }
     }
 
-    if (bestRoom < FLOOR_BP) {
+    if (bestScore === Infinity) {
       for (let k = 0; k < 40; k++) {
         const t0 = Math.floor(r() * (MAX_HOLD_MIN - MIN_HOLD_MIN));
         const op = r4(pxAt(s, t0));
@@ -306,7 +317,16 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
           bestOpen = op;
           bestMap = map;
         }
-        if (room >= FLOOR_BP) break;
+        if (room >= FLOOR_BP && map.size >= 12) {
+          const score = Math.abs(room - Math.abs(target[i]!));
+          if (score < bestScore) {
+            bestScore = score;
+            bestT0 = t0;
+            bestOpen = op;
+            bestMap = map;
+          }
+          if (score <= 2) break;
+        }
       }
     }
 
@@ -318,12 +338,12 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
        The map is dense, so the day settles a basis point at a time and every exit
        is still a price that genuinely traded. */
     const lv = new Map<number, number>();
-    const last = Math.min(MAX_HOLD_MIN, bestT0 + MAX_HOLD_CAP);
+    const last = MAX_HOLD_MIN;
     for (let m = bestT0 + MIN_HOLD_MIN; m <= last; m++) {
       const p = pxAt(s, m);
       if (!(p > 0)) continue;
       const bp = Math.round((dir * (p / bestOpen - 1)) * 10000);
-      if (Math.abs(bp) > cap || lv.has(bp)) continue;
+      if (lv.has(bp)) continue;
       lv.set(bp, m);
     }
     avail[i] = lv;
@@ -333,12 +353,16 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     let m = -1;
     let best = Infinity;
     for (const [bp, mm] of lv) {
-      if (bp <= 0) continue;
+      if (bp <= 0 || bp > cap) continue;
       const d = Math.abs(bp - want);
       if (d < best) {
         best = d;
         m = mm;
       }
+    }
+    if (m < 0) {
+      let far = -Infinity;
+      for (const [bp, mm] of lv) if (bp > far && bp <= cap) { far = bp; m = mm; }
     }
     if (m < 0) {
       let far = -Infinity;
@@ -355,84 +379,144 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
      Each step takes the smallest move in the needed direction, which shrinks the
      gap every time and lands on zero. */
   const order = shuffle(retBp.map((_, i) => i), r);
-  const ladder: number[][] = [];
-  for (let i = 0; i < n; i++) {
-    ladder[i] = [...avail[i]!.keys()]
-      .filter((v) => Math.abs(v) >= FLOOR_BP && Math.abs(v) <= cap)
-      .sort((a, b) => a - b);
-  }
+  const mk = (floor: number): number[][] => {
+    const out: number[][] = [];
+    for (let i = 0; i < n; i++) {
+      out[i] = [...avail[i]!.keys()]
+        .filter((v) => Math.abs(v) >= floor && Math.abs(v) <= cap)
+        .sort((a, b) => a - b);
+    }
+    return out;
+  };
+  const ladder = mk(FLOOR_BP);
+  const deep = mk(1);
 
   const sum = (): number => retBp.reduce((a, b) => a + b, 0);
 
-  const settle = (): void => {
+  const apply = (i: number, lv: number): boolean => {
+    const mm = avail[i]!.get(lv);
+    if (mm === undefined) return false;
+    const close = r4(pxAt(book[picks[i]!]!, mm));
+    retBp[i] = Math.round((dirs[i]! * (close / opens[i]! - 1)) * 10000);
+    exit[i] = mm;
+    closes[i] = close;
+    return true;
+  };
+
+  /* The residual is closed by moving two rows at once, one against the other. Two
+     ladders give thousands of pairs, which lands any gap exactly and cannot
+     oscillate the way a single-row walk does. */
+  const settle = (lad: number[][]): void => {
+    const sets = lad.map((l) => new Set(l));
     let need = dayBp - sum();
     let guard = 0;
-    while (need !== 0 && guard++ < 20000) {
-      const up = need > 0;
-      const gap = Math.abs(need);
-      /* The nearest level on the needed side, taken from the correct end of the
-         ladder so a step down is a step, not a fall to the floor. A step that
-         does not overshoot is always preferred; only when every row would
-         overshoot is the smallest overshoot taken. */
-      let pickI = -1;
-      let pickLv = 0;
-      let under = -1;
-      let underI = -1;
-      let underLv = 0;
-      let over = Infinity;
-      let overI = -1;
-      let overLv = 0;
-      for (const i of order) {
-        const cur = retBp[i]!;
-        const lad = ladder[i]!;
-        let near: number | null = null;
-        if (up) {
-          for (const v of lad) if (v > cur) { near = v; break; }
-        } else {
-          for (let k = lad.length - 1; k >= 0; k--) {
-            const v = lad[k]!;
-            if (v < cur) { near = v; break; }
+    while (need !== 0 && guard++ < 200) {
+      let done = false;
+      for (let i = 0; i < n && !done; i++) {
+        for (let j = 0; j < n && !done; j++) {
+          if (i === j) continue;
+          const want = retBp[i]! + retBp[j]! + need;
+          for (const a of lad[i]!) {
+            const b = want - a;
+            if (!sets[j]!.has(b)) continue;
+            if (!apply(i, a)) continue;
+            if (!apply(j, b)) continue;
+            need = dayBp - sum();
+            done = true;
+            break;
           }
         }
-        if (near === null) continue;
-        const d = Math.abs(near - cur);
-        if (d <= gap) {
-          if (d > under) { under = d; underI = i; underLv = near; }
-        } else if (d < over) {
-          over = d; overI = i; overLv = near;
-        }
       }
-      if (underI >= 0) { pickI = underI; pickLv = underLv; }
-      else if (overI >= 0) { pickI = overI; pickLv = overLv; }
-      else return;
-      const mm = avail[pickI]!.get(pickLv);
-      if (mm === undefined) { ladder[pickI] = ladder[pickI]!.filter((v) => v !== pickLv); continue; }
-      const close = r4(pxAt(book[picks[pickI]!]!, mm));
-      retBp[pickI] = Math.round((dirs[pickI]! * (close / opens[pickI]! - 1)) * 10000);
-      exit[pickI] = mm;
-      closes[pickI] = close;
-      need = dayBp - sum();
+      if (!done) return;
     }
   };
-  settle();
 
-  /* No session reads as all winners: if the walk flattened the only loser, the
-     smallest row is pushed to its nearest red level and the rest re-settled. */
-  if (n > 1 && !retBp.some((v) => v < 0)) {
-    let small = 0;
-    for (let i = 1; i < n; i++) if (Math.abs(retBp[i]!) < Math.abs(retBp[small]!)) small = i;
-    let near: number | null = null;
-    for (const v of ladder[small]!) if (v <= -FLOOR_BP) near = v;
-    if (near !== null) {
-      const mm = avail[small]!.get(near);
-      if (mm !== undefined) {
-        const close = r4(pxAt(book[picks[small]!]!, mm));
-        retBp[small] = Math.round((dirs[small]! * (close / opens[small]! - 1)) * 10000);
-        exit[small] = mm;
-        closes[small] = close;
-        settle();
+  /* Every row is held inside [FLOOR_BP, cap] against its nearest real level, so
+     no row is published as noise and none carries the session on its own. */
+  const fit = (): void => {
+    for (let i = 0; i < n; i++) {
+      if (Math.abs(retBp[i]!) >= FLOOR_BP && Math.abs(retBp[i]!) <= cap) continue;
+      const side = retBp[i]! > 0 ? 1 : -1;
+      const goal = side * Math.max(FLOOR_BP, Math.min(cap, Math.abs(retBp[i]!)));
+      let near = 0;
+      let bestD = Infinity;
+      for (const v of avail[i]!.keys()) {
+        const d = Math.abs(v - goal);
+        if (d < bestD) {
+          bestD = d;
+          near = v;
+        }
+      }
+      if (bestD < Infinity) apply(i, near);
+    }
+  };
+
+  /* If a row is still outside the band after that, its level map is unusable and
+     the raw series is scanned directly. Nothing is left out of band while the
+     coin printed a level that fits. */
+  const lastResort = (): void => {
+    for (let i = 0; i < n; i++) {
+      if (Math.abs(retBp[i]!) >= FLOOR_BP && Math.abs(retBp[i]!) <= cap) continue;
+      const s = book[picks[i]!]!;
+      const side = retBp[i]! > 0 ? 1 : -1;
+      const goal = side * Math.max(FLOOR_BP, Math.min(cap, Math.abs(retBp[i]!)));
+      let bestM = -1;
+      let bestD = Infinity;
+      for (let m = entry[i]! + MIN_HOLD_MIN; m <= MAX_HOLD_MIN; m++) {
+        const p = pxAt(s, m);
+        if (!(p > 0)) continue;
+        const bp = Math.round((dirs[i]! * (p / opens[i]! - 1)) * 10000);
+        const d = Math.abs(bp - goal);
+        if (d < bestD) {
+          bestD = d;
+          bestM = m;
+        }
+      }
+      if (bestM < 0) continue;
+      const close = r4(pxAt(s, bestM));
+      retBp[i] = Math.round((dirs[i]! * (close / opens[i]! - 1)) * 10000);
+      exit[i] = bestM;
+      closes[i] = close;
+    }
+  };
+
+  /* A session never reads as all winners: the closest red level across every row
+     is taken, and the rest is settled around it. */
+  const forceLoser = (): void => {
+    let pickI = -1;
+    let pickLv = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < n; i++) {
+      let near: number | null = null;
+      for (const v of ladder[i]!) if (v <= -FLOOR_BP) near = v;
+      if (near === null) for (const v of ladder[i]!) if (v < 0) near = v;
+      if (near === null) continue;
+      const d = Math.abs(near + FLOOR_BP);
+      if (d < bestD) {
+        bestD = d;
+        pickI = i;
+        pickLv = near;
       }
     }
+    if (pickI >= 0) apply(pickI, pickLv);
+  };
+
+  const fix = (): void => {
+    fit();
+    settle(ladder);
+    if (dayBp - sum() !== 0) settle(deep);
+  };
+  fix();
+
+  for (let k = 0; k < 3 && n > 1 && !retBp.some((v) => v < 0); k++) {
+    forceLoser();
+    fix();
+  }
+
+  for (let k = 0; k < 4; k++) {
+    lastResort();
+    fit();
+    fix();
   }
 
   /* Nothing closes dead flat; a flat row takes its nearest real print off zero. */
@@ -449,7 +533,7 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
       exit[i] = mm;
     }
   }
-  settle();
+  fix();
 
   const rows: Row[] = picks.map((c, i) => {
     const t0 = Math.min(MAX_HOLD_MIN - MIN_HOLD_MIN, Math.max(0, entry[i]!));
