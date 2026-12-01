@@ -192,6 +192,7 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
   const retBp: number[] = [];
   const times: Array<{ t0: number; t1: number }> = [];
   const loA: number[] = [], hiA: number[] = [], loB: number[] = [], hiB: number[] = [];
+  const ups: boolean[] = [];
   const dLo: number[] = [], dHi: number[] = [];
 
   /* The card is the day, so the day is laid out in full at publish time. Hours
@@ -250,10 +251,12 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     let close = r4(want);
     if (close > hiB[i]!) close = hiB[i]!;
     if (close < loB[i]!) close = loB[i]!;
-    /* A printed round trip always has two different prices. */
+    /* The exit must land on the side the target needs, so a clamped loser is
+       never pushed back over its entry and printed as a winner. */
     const sep = Math.max(open * 0.0003, 10 ** -dec(open));
-    if (dir > 0 && close <= open) close = r4(open + sep);
-    if (dir < 0 && close >= open) close = r4(open - sep);
+    ups[i] = (target[i]! > 0) === (dir > 0);
+    if (ups[i] && close <= open) close = r4(open + sep);
+    if (!ups[i] && close >= open) close = r4(open - sep);
     closes[i] = close;
     retBp[i] = Math.round((dir * (close / open - 1)) * 10000);
 
@@ -278,12 +281,12 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
       if (nx > hiB[i]!) nx = hiB[i]!;
       if (nx < loB[i]!) nx = loB[i]!;
       nx = r4(nx);
-      if (nx === closes[i]! || (dir > 0 ? nx <= opens[i]! : nx >= opens[i]!)) {
+      if (nx === closes[i]! || (ups[i] ? nx <= opens[i]! : nx >= opens[i]!)) {
         let ne = opens[i]! - dir * step * sgn;
         if (ne > hiA[i]!) ne = hiA[i]!;
         if (ne < loA[i]!) ne = loA[i]!;
         ne = r4(ne);
-        if (ne === opens[i]! || (dir > 0 ? ne >= closes[i]! : ne <= closes[i]!)) continue;
+        if (ne === opens[i]! || (ups[i] ? ne >= closes[i]! : ne <= closes[i]!)) continue;
         opens[i] = ne;
       } else {
         closes[i] = nx;
@@ -303,7 +306,7 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
           const s2 = resid > 0 ? 1 : -1;
           const fd = shorts[i] ? -1 : 1;
           const next = retBp[i]! + s2;
-          if (next * fd <= 0) continue;
+          if ((next > 0) !== (target[i]! > 0)) continue;
           const px = opens[i]! * (1 + (fd * next) / 10000);
           if (px > dHi[i]! || px < dLo[i]!) continue;
           retBp[i] = next;
@@ -315,8 +318,9 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
       if (resid !== 0) {
         const i = spin[0]!;
         const fd = shorts[i] ? -1 : 1;
+        const sg = target[i]! >= 0 ? 1 : -1;
         retBp[i] = retBp[i]! + resid;
-        if (retBp[i]! * fd <= 0) retBp[i] = fd * 3;
+        if (retBp[i]! * sg <= 0) retBp[i] = sg * 3;
         closes[i] = r4(opens[i]! * (1 + (fd * retBp[i]!) / 10000));
         resid = 0;
       }
@@ -324,11 +328,12 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     }
   }
 
-  /* Final guard: no row may close flat, and no row may close against its side. */
+  /* Final guard: no row may close flat, and none may close against its target. */
   for (let i = 0; i < n; i++) {
     const dir = shorts[i] ? -1 : 1;
-    if (dir > 0 ? closes[i]! > opens[i]! : closes[i]! < opens[i]!) continue;
-    closes[i] = r4(opens[i]! + dir * Math.max(opens[i]! * 0.0003, 10 ** -dec(opens[i]!)));
+    const up = ups[i]!;
+    if (up ? closes[i]! > opens[i]! : closes[i]! < opens[i]!) continue;
+    closes[i] = r4(opens[i]! + (up ? 1 : -1) * Math.max(opens[i]! * 0.0003, 10 ** -dec(opens[i]!)));
     retBp[i] = Math.round((dir * (closes[i]! / opens[i]! - 1)) * 10000);
   }
 
