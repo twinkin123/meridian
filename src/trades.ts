@@ -172,7 +172,8 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
 
   /* No row is smaller than 40bp or bigger than a third of the day, so the book
      has no noise rows and no single ticket carrying the session. */
-  const cap = Math.max(45, Math.round(dayBp / 3));
+  /* Half the day, so four winners can still carry it with two losers. */
+  const cap = Math.max(60, Math.round(dayBp / 2));
   for (let i = 0; i < n; i++) {
     if (target[i]! > cap) target[i] = cap;
     if (target[i]! < -cap) target[i] = -cap;
@@ -390,6 +391,20 @@ function generate(day: string, rateBp: number, book: Record<string, Candle[]>): 
     if (up ? closes[i]! > opens[i]! : closes[i]! < opens[i]!) continue;
     closes[i] = r4(opens[i]! + (up ? 1 : -1) * Math.max(opens[i]! * 0.0003, 10 ** -dec(opens[i]!)));
     retBp[i] = Math.round((dir * (closes[i]! / opens[i]! - 1)) * 10000);
+  }
+
+  /* The side fixes above can shift a return, so the total is settled last and on
+     the largest row, which is the one least disturbed by a few basis points. */
+  const gap = dayBp - retBp.reduce((a, b) => a + b, 0);
+  if (gap !== 0) {
+    let big = 0;
+    for (let i = 1; i < n; i++) if (Math.abs(retBp[i]!) > Math.abs(retBp[big]!)) big = i;
+    const dir = shorts[big] ? -1 : 1;
+    const sg = target[big]! >= 0 ? 1 : -1;
+    let v = retBp[big]! + gap;
+    if (v * sg <= 0) v = sg * 3;
+    retBp[big] = v;
+    closes[big] = r4(opens[big]! * (1 + (dir * v) / 10000));
   }
 
   const rows: Row[] = picks.map((c, i) => ({
