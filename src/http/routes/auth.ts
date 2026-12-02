@@ -96,6 +96,7 @@ auth.get('/verify', async (req, res) => {
   const t = String(req.query.token ?? '');
   const ok = t ? await consumeVerify(t) : null;
   if (ok) void sendWelcomeMail(ok.email);
+  if (ok) return res.redirect('/app.html');
   const head = ok ? 'Email confirmed' : 'Link expired';
   const body = ok
     ? 'Your address is confirmed. Sign in and carry on.'
