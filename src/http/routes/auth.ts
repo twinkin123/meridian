@@ -84,7 +84,7 @@ auth.post('/signup', async (req, res) => {
 
   try {
     const vt = await createVerify(row.id);
-    void sendVerifyMail(email, `\${env.publicBaseUrl || 'https://www.quvio.io'}/auth/verify?token=\${vt}`);
+    void sendVerifyMail(email, `${env.publicBaseUrl || 'https://www.quvio.io'}/auth/verify?token=${vt}`);
   } catch { /* signup must not fail on verification */ }
 
   const token = await issueSession(row.id, clientMeta(req));
