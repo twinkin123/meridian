@@ -121,7 +121,7 @@
     if (paint.busy) return;
     paint.busy = 1;
     var list = ids();
-    if (!list.length) return;
+    if (!list.length) { paint.busy = 0; return; }
     fetch('/market/prices?ids=' + list.join(','), { cache: 'no-store' })
       .then(function(r){ if (!r.ok) throw new Error('http'); return r.json(); })
       .then(function(d){

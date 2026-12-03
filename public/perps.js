@@ -92,8 +92,9 @@
   }
 
   function initChart() {
+    if (chart) return;
     var el = $('ppChart');
-    if (!el || typeof LightweightCharts === 'undefined') return;
+    if (!el || !el.clientWidth || typeof LightweightCharts === 'undefined') return;
     chart = LightweightCharts.createChart(el, {
       layout: { background: { color: 'transparent' }, textColor: 'rgba(255,255,255,.45)' },
       grid: { vertLines: { visible: false }, horzLines: { visible: false } },
@@ -485,14 +486,40 @@
     $('ppTabHist').addEventListener('click', function () { setTab('hist'); });
 
     $('ppAmt').textContent = stake.toFixed(2);
+    start();
+    window.addEventListener('resize', function () { fitChart(); paintLiq(); });
+  }
+
+  /* #p-perps is display:none at load, so a chart built here has no width and
+     fitChart bails for good. Build on the first reveal instead. */
+  var started = false;
+  function start() {
+    if (started) return;
+    var panel = $('p-perps'), el = $('ppChart');
+    if (!panel || !panel.classList.contains('on')) return;
+    if (!el || !el.clientWidth) { setTimeout(start, 120); return; }
+    started = true;
+    initChart();
+    if (!chart) { started = false; setTimeout(start, 250); return; }
     loadHistory();
     quote();
     loadState();
     tick();
     arm();
-    window.addEventListener('resize', function () { fitChart(); paintLiq(); });
   }
-
+  (function watch() {
+    var panel = $('p-perps');
+    if (!panel) return;
+    new MutationObserver(function () {
+      if (panel.classList.contains('on')) start();
+    }).observe(panel, { attributes: true, attributeFilter: ['class'] });
+    addEventListener('hashchange', function () { if (location.hash === '#perps') start(); });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) clearTimeout(poll);
+      else if (started) tick();
+    });
+    start();
+  })();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
 })();

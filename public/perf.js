@@ -43,15 +43,15 @@
   if (fx) {
     shrinkFx();
     addEventListener('resize', () => { clearTimeout(fxT); fxT = setTimeout(shrinkFx, 180); }, { passive: true });
-    setInterval(shrinkFx, 1500);
+    if (!coarse) setInterval(shrinkFx, 1500);
   }
 
   /* 3. only the active robot video decodes */
-  const vids = Array.prototype.slice.call(document.querySelectorAll('.robot-frame video'));
+  const vids = Array.prototype.slice.call(document.querySelectorAll('.robot-card video, .robot-frame video'));
   if (vids.length) {
     vids.forEach((v, i) => { if (i) v.setAttribute('preload', 'metadata'); });
     const guard = () => {
-      for (const v of vids) if (!v.classList.contains('is-active') && !v.paused) v.pause();
+      for (const v of vids) if (!v.classList.contains('is-active') && !v.classList.contains('live') && !v.paused) v.pause();
     };
     setInterval(guard, 900);
     document.addEventListener('visibilitychange', () => {
