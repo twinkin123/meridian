@@ -76,7 +76,7 @@
     document.body.classList.add('tr-open');
     if (!days.length){
       body.innerHTML = '<div class="res-empty">Loading...</div>';
-      fetch('/results?limit=30', { credentials: 'same-origin' })
+      fetch('/api/results?limit=30', { credentials: 'same-origin' })
         .then(function(x){ return x.ok ? x.json() : null; })
         .then(function(j){ days = ((j && j.days) || []).filter(function(d){ return d && d.day; }); i = 0; render(); })
         .catch(function(){ days = []; i = 0; render(); });

@@ -1,0 +1,17 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /app.html
+Disallow: /auth.html
+Disallow: /me
+Disallow: /health
+Disallow: /wallet/
+Disallow: /market
+Disallow: /auth/
+Disallow: /perps/
+Disallow: /swap/
+Disallow: /results?
+Disallow: /api/
+
+Sitemap: https://www.quvio.io/sitemap.xml

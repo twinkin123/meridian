@@ -47,7 +47,7 @@
   async function loadResults(before) {
     try {
       var q = before ? '?limit=1&before=' + before : '?limit=30';
-      var j = await fetch('/results' + q, { cache: 'no-store' }).then(function (r) { return r.json(); });
+      var j = await fetch('/api/results' + q, { cache: 'no-store' }).then(function (r) { return r.json(); });
       results = {};
       (j.days || []).forEach(function (d) { results[d.day] = d; });
       if (!day) day = j.today;

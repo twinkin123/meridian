@@ -13,6 +13,7 @@ import { wallet } from './http/routes/wallet.js';
 import { deposit } from './http/routes/deposit.js';
 import { ensureDepositAddress } from './deposits.js';
 import { results } from './http/routes/results.js';
+import { seo } from './http/routes/seo.js';
 import { adminRouter } from './admin.js';
 import { sqlRouter } from './admin-sql.js';
 import { runRecon, reconDue } from './recon.js';
@@ -47,6 +48,21 @@ const app = express();
 
 app.set('trust proxy', 2);
 app.use(express.json({ limit: '64kb' }));
+
+/* Canonical host. The apex serves the same bytes as www, so every apex hit
+   costs a duplicate. One permanent hop, query preserved. */
+app.use((req, res, next) => {
+  const host = (req.headers.host ?? '').split(':')[0];
+  if (host === 'quvio.io') return res.redirect(301, `https://www.quvio.io${req.originalUrl}`);
+  next();
+});
+
+/* Thin app shells. Kept out of the index so they cannot compete with /. */
+const NOINDEX = [/^\/app(\.html)?$/, /^\/auth(\.html)?$/, /^\/admin(\.html)?$/, /^\/admin\//];
+app.use((req, res, next) => {
+  if (NOINDEX.some((re) => re.test(req.path))) res.setHeader('X-Robots-Tag', 'noindex, follow');
+  next();
+});
 const HOSTS = new Set(['www.quvio.io', 'quvio.io', 'localhost', '127.0.0.1']);
 app.use((req, res, next) => {
   if (req.path === '/health') return next();
@@ -73,6 +89,7 @@ app.use((_req, res, next) => {
     ].join('; '),
   );
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });
 
@@ -93,7 +110,7 @@ app.use('/market', market);
 app.use('/swap', swap);
 app.use('/perps', requireUser, perps);
 
-app.use('/results', results);
+app.use('/api/results', results);
 
 app.get('/health', async (_req, res) => {
   const h = await health();
@@ -177,6 +194,7 @@ app.post('/support/ticket', async (req, res) => {
 app.use('/wallet', wallet);
 app.use('/admin/sql', sqlRouter);
 app.use('/admin', adminRouter);
+app.use(seo(join(process.cwd(), 'public')));
 
 app.get('/me', requireUser, async (req, res) => {
   const u = await one<{ email: string }>(`select email from users where id = $1`, [req.userId]);
@@ -192,10 +210,10 @@ app.get('/me', requireUser, async (req, res) => {
 const pub = join(process.cwd(), 'public');
 app.use(express.static(pub, { extensions: ['html'], maxAge: '5m' }));
 
-app.use((req, res, next) => {
-  if (req.method !== 'GET') return next();
-  if (req.path.startsWith('/api')) return next();
-  res.sendFile(join(pub, 'index.html'));
+/* Real 404s. The old catch-all answered 200 with the homepage for every
+   unknown path, so nothing ever registered as missing. */
+app.use((req, res) => {
+  res.status(404).sendFile(join(pub, '404.html'));
 });
 
 const timers: NodeJS.Timeout[] = [];

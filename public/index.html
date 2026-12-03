@@ -4,8 +4,51 @@
 <script src="/ga.js" defer></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Quvio - Yield on your capital, settled on-chain</title>
+<title>Quvio - Up to 3% Daily Credit on USDC, Settled on Solana</title>
 <meta name="description" content="Deposit USDC, earn a daily credit, withdraw any time. No KYC. Every balance backed by an append-only double-entry ledger.">
+<link rel="canonical" href="https://www.quvio.io/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Quvio">
+<meta property="og:title" content="Quvio - Up to 3% Daily Credit on USDC, Settled on Solana">
+<meta property="og:description" content="Deposit USDC or SOL from $10, earn a daily credit, withdraw after 30 days. No KYC. Every balance sits on an append-only double-entry ledger.">
+<meta property="og:url" content="https://www.quvio.io/">
+<meta property="og:image" content="https://www.quvio.io/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Quvio - Up to 3% Daily Credit on USDC, Settled on Solana">
+<meta name="twitter:description" content="Deposit from $10, earn a daily credit, withdraw after 30 days. No KYC. Solana settlement.">
+<meta name="twitter:image" content="https://www.quvio.io/img/og.png"><script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://www.quvio.io/#org",
+      "name": "Quvio",
+      "url": "https://www.quvio.io/",
+      "logo": "https://www.quvio.io/img/quvio-mark.png",
+      "description": "On-chain yield platform on Solana. Deposit USDC or SOL, receive a daily credit, withdraw after a 30-day lock. No KYC."
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://www.quvio.io/#site",
+      "url": "https://www.quvio.io/",
+      "name": "Quvio",
+      "publisher": { "@id": "https://www.quvio.io/#org" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "What is the minimum deposit?", "acceptedAnswer": { "@type": "Answer", "text": "10 USDC. The same amount is the minimum withdrawal." } },
+        { "@type": "Question", "name": "Is there a lock-up?", "acceptedAnswer": { "@type": "Answer", "text": "Only after you stake. A deposit sits in Available; staking locks it for 30 days, then it unlocks and becomes withdrawable." } },
+        { "@type": "Question", "name": "Do you need my ID?", "acceptedAnswer": { "@type": "Answer", "text": "No KYC at this stage. Access is geo-restricted and the platform operates without a legal entity." } },
+        { "@type": "Question", "name": "What happens at day 30?", "acceptedAnswer": { "@type": "Answer", "text": "The lock releases. Principal and credit move to available, where you can withdraw or stake again." } }
+      ]
+    }
+  ]
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -82,7 +125,7 @@
   </div>
 
   <span class="eyebrow"><span class="dot"></span>mainnet online</span>
-  <h1>Your capital, working <em>every single day</em></h1>
+  <h1 aria-label="Your capital, working every single day">Your capital, working <em>every single day</em></h1>
   <p class="hero-sub">Deposit and stake using 50+ currencies to receive a daily credit from our live trading book,<br>Powered by Quvio A.i&#8482;</p>
   <div class="hero-spacer"></div>
   <div class="hero-actions">
@@ -380,7 +423,7 @@ var darkCount = 0, dObs = new IntersectionObserver(function(es){ es.forEach(func
     document.body.classList.add('tr-open');
     if (!days.length){
       body.innerHTML = '<div class="res-empty">Loading...</div>';
-      fetch('/results?limit=30', { credentials: 'same-origin' })
+      fetch('/api/results?limit=30', { credentials: 'same-origin' })
         .then(function(x){ return x.ok ? x.json() : null; })
         .then(function(j){ days = ((j && j.days) || []).filter(function(d){ return d && d.day; }); i = 0; render(); })
         .catch(function(){ days = []; i = 0; render(); });

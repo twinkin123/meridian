@@ -1,0 +1,26 @@
+# Quvio
+
+> On-chain yield platform on Solana. Deposit USDC or SOL, receive a daily credit, withdraw after a 30-day lock. No KYC, $10 minimum, settlement on Solana.
+
+## Pages
+- [Home](https://www.quvio.io/): product overview, daily credit, swap, perps
+- [Earn](https://www.quvio.io/earn): how the daily credit is funded and paid
+- [USDC yield](https://www.quvio.io/usdc-yield): the USDC path specifically
+- [Solana yield](https://www.quvio.io/solana-yield): SOL and USDC on Solana
+- [No KYC](https://www.quvio.io/no-kyc-yield): wallet-signature accounts, no documents
+- [Daily credit](https://www.quvio.io/daily-credit): the 24-hour posting cycle
+- [Lock](https://www.quvio.io/lock): the 30-day stake lock
+- [Referral](https://www.quvio.io/referral): 4%, 8% and 12% commission bands
+- [Security](https://www.quvio.io/security): append-only ledger, sweeper, three-leg recon
+- [Risk](https://www.quvio.io/risk): disclosed risks
+- [Results](https://www.quvio.io/results): every closed position, daily
+- [Docs](https://www.quvio.io/docs): full mechanics
+- [FAQ](https://www.quvio.io/faq): minimums, locks, withdrawals
+
+## Facts
+- Minimum deposit and withdrawal: 10 USDC
+- Lock: 30 days from stake, principal unlocks at day 30
+- Credit: fixed daily posting to available balance, marketed up to 3%/day
+- Settlement: Solana, USDC and SOL
+- Custody: double-entry ledger, immutable postings, deferred zero-sum trigger
+- Entity: none; platform is operated without a legal entity

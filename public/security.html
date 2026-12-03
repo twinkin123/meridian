@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledger, Sweeper and Recon - How Quvio Holds Funds | Quvio</title>
+<meta name="description" content="Append-only postings, a deferred zero-sum trigger, a rent-guarded sweeper and three-leg reconciliation every five minutes.">
+<link rel="canonical" href="https://www.quvio.io/security">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Quvio">
+<meta property="og:title" content="Ledger, Sweeper and Recon - How Quvio Holds Funds | Quvio">
+<meta property="og:description" content="Append-only postings, a deferred zero-sum trigger, a rent-guarded sweeper and three-leg reconciliation every five minutes.">
+<meta property="og:url" content="https://www.quvio.io/security">
+<meta property="og:image" content="https://www.quvio.io/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Ledger, Sweeper and Recon - How Quvio Holds Funds | Quvio">
+<meta name="twitter:description" content="Append-only postings, a deferred zero-sum trigger, a rent-guarded sweeper and three-leg reconciliation every five minutes.">
+<meta name="twitter:image" content="https://www.quvio.io/img/og.png">
+<link rel="icon" href="/img/quvio-mark.png">
+<style>
+  body{margin:0;background:#0b0b0d;color:#f2f2f4;font-family:"Space Grotesk",system-ui,sans-serif;line-height:1.65}
+  .wrap{max-width:720px;margin:0 auto;padding:36px 24px 90px}
+  h1{font-size:clamp(26px,5vw,44px);letter-spacing:-.02em;line-height:1.14;margin:0 0 20px}
+  h2{font-size:19px;margin:32px 0 8px}
+  p{color:#b9b9c0;margin:0 0 16px}
+  a{color:#f2f2f4}
+  nav{margin-bottom:36px;font-size:13px;line-height:2}
+  nav a{margin-right:14px;color:#8a8a92;text-decoration:none}
+  nav a:hover{color:#f2f2f4}
+  .cta{display:inline-block;margin:22px 0;padding:13px 24px;border-radius:10px;background:#f2f2f4;color:#0b0b0d;text-decoration:none;font-weight:600}
+  footer{margin-top:56px;padding-top:20px;border-top:1px solid #22222a;font-size:13px;color:#6c6c74}
+</style>
+</head>
+<body><div class="wrap">
+<nav><a href="/">Quvio</a><a href="/earn">Earn</a><a href="/usdc-yield">USDC</a><a href="/solana-yield">SOL</a><a href="/no-kyc-yield">No KYC</a><a href="/daily-credit">Credit</a><a href="/lock">Lock</a><a href="/referral">Referral</a><a href="/security">Security</a><a href="/risk">Risk</a><a href="/faq">FAQ</a><a href="/results">Results</a><a href="/docs">Docs</a></nav>
+<h1>How the ledger and the sweeper actually work</h1>
+<p>Balances are not a column that gets edited. They are the sum of postings, and postings are immutable. Every transaction must net to zero across its legs, enforced by a deferred trigger, so a one-sided post cannot survive to commit.</p>
+<h2>The controls, named</h2>
+<p><strong>Append-only postings</strong> - nothing is updated in place. <strong>Zero-sum trigger</strong> - a transaction that does not balance fails. <strong>Three-leg reconciliation</strong> - ledger, chain and deposit records are compared every five minutes and a mismatch raises a suggestion. <strong>Rent-guarded sweeper</strong> - deposits move off addresses on a schedule without leaving the account below rent-exempt. <strong>15% payout cap</strong> - no single withdrawal may exceed 15% of the treasury, and the treasury must hold it.</p>
+<h2>What none of that covers</h2>
+<p>Solvency. A correct ledger is still a ledger of what is owed. The daily credit posts to expense, so ledger margin falls every single day a credit runs regardless of what the treasury holds. <a href="/risk">Read that part before depositing.</a></p>
+<a class="cta" href="/docs">Full documentation</a>
+<footer>Quvio operates without a legal entity. Yield is not guaranteed. <a href="/risk">Risk disclosures</a>.</footer>
+</div></body>
+</html>

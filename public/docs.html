@@ -4,8 +4,15 @@
 <script src="/ga.js" defer></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Docs | Quvio</title>
+<title>How Quvio Works - Deposits, Lock, Credit, Withdrawals | Quvio</title>
 <meta name="description" content="How Quvio works: deposits, the 30-day lock, daily credit, withdrawals, referrals and the ledger behind them.">
+<link rel="canonical" href="https://www.quvio.io/docs">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Docs | Quvio">
+<meta property="og:description" content="Deposits, the 30-day lock, daily credit, withdrawals, referrals and the ledger behind them.">
+<meta property="og:url" content="https://www.quvio.io/docs">
+<meta property="og:image" content="https://www.quvio.io/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/docs.css?v=4"><style>#perps,.grid a[href="#perps"]{display:none!important}</style>
 <link rel="icon" href="/img/quvio-mark.png"><link rel="apple-touch-icon" href="/img/quvio-mark.png"></head>
 <body>
@@ -65,7 +72,9 @@
     </table>
   </section>
 
-    <section id="deposits"></section>
+    <section id="deposits">
+<p>Send at least $10 to your personal deposit address. The deposit credits straight to available and nothing auto-stakes - staking is a separate, manual action that starts the 30-day lock. Deposit values are fixed at detection.</p>
+<p>Seven EVM chains plus Solana are supported through one address per user. Deposits are detected, credited, then swept off the address by the rent-guarded sweeper.</p></section>
 
   <section id="lock">
     <span class="eyebrow mono">Staking</span>
@@ -119,9 +128,13 @@
     <p>If you hold something outside the supported list, swap into USDC first and deposit that.</p>
   </section>
 
-    <section id="security"></section>
+    <section id="security">
+<p>Balances are the sum of immutable postings. Every transaction must net to zero across its legs, enforced by a deferred trigger, so a one-sided post cannot commit. Ledger, chain and deposit records are reconciled on a three-leg pass every five minutes.</p>
+<p>A payout may not exceed 15% of the treasury balance and the treasury must hold it. See <a href="/security">the security page</a> for the named controls and what they do not cover.</p></section>
 
-    <section id="risk"></section>
+    <section id="risk">
+<p>No legal entity, no KYC recourse, no deposit insurance. The daily credit is a ceiling, not a promise, and the ledger margin falls every day a credit posts regardless of what the treasury holds. Deposit values are fixed at detection, so market drift on a stake is platform P&amp;L.</p>
+<p>The full list is on <a href="/risk">the risk page</a>. Read it before depositing.</p></section>
 
     <section id="legal">
     <span class="eyebrow mono">Legal</span>

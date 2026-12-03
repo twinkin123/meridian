@@ -17,3 +17,5 @@ privy-key.txt
 
 
 *.bak-*
+
+.seo-backup/

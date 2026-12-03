@@ -125,7 +125,7 @@
   function load(reset){
     if (loading) return;
     loading = true;
-    var url = '/results?limit=30' + (!reset && cursor ? '&before=' + encodeURIComponent(cursor) : '');
+    var url = '/api/results?limit=30' + (!reset && cursor ? '&before=' + encodeURIComponent(cursor) : '');
     fetch(url, { credentials: 'same-origin' })
       .then(function(r){ return r.ok ? r.json() : null; })
       .then(function(j){
