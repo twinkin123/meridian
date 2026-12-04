@@ -8,7 +8,7 @@ const LEGACY_CEIL_BP = 320;
 const CARD_FLOOR_BP = 300;
 const CARD_CEIL_BP = 410;
 const CAP_FROM = '2026-12-01';
-const CARD_FROM = '2026-12-01';
+const CARD_FROM = '2026-12-05';
 
 /** Rate ceiling for a day. Days before 1 Dec keep the old 320, after the card switch it is 410. */
 function ceilFor(day: string): number {
