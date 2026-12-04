@@ -317,9 +317,9 @@ var darkCount = 0, dObs = new IntersectionObserver(function(es){ es.forEach(func
     var a = Math.min(250000, Math.max(10, Number(cAmt.value) || 10));
     var comp = cSw.classList.contains('on');
     var gross = a * (Math.pow(1.02, 30) - 1);
-    var fee = gross * 0.15;
-    var net = comp ? a * (Math.pow(1.017, 30) - 1) : a * 0.017 * 30;
-    document.getElementById('oFirst').textContent = money(a * 0.017);
+    var fee = 0;
+    var net = gross;
+    document.getElementById('oFirst').textContent = money(a * 0.02);
     document.getElementById('oNet').textContent = money(net);
     document.getElementById('oNet2').textContent = money(net);
     document.getElementById('oBal').textContent = money(a + net);
@@ -328,7 +328,7 @@ var darkCount = 0, dObs = new IntersectionObserver(function(es){ es.forEach(func
     var top = a + net, ptsC = [], ptsS = [];
     for (var i = 0; i <= 30; i++){
       var x = 8 + (i / 30) * 584;
-      var vc = a * Math.pow(1.017, i), vs = a * (1 + 0.017 * i);
+      var vc = a * Math.pow(1.02, i), vs = a * (1 + 0.02 * i);
       ptsC.push(x + ',' + (126 - ((vc - a) / (top - a)) * 106).toFixed(1));
       ptsS.push(x + ',' + (126 - ((vs - a) / (top - a)) * 106).toFixed(1));
     }

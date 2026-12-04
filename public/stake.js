@@ -9,7 +9,7 @@
   var note = document.getElementById('stProjNote');
   var balEl = document.getElementById('stBal');
 
-  var avail = 0n, rateBp = 100, day = null, results = {}, msg = '';
+  var avail = 0n, rateBp = 200, day = null, results = {}, msg = '';
 
   function usd(v) { return '$' + (Number(v) / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function micro() {
@@ -24,7 +24,7 @@
       var lo = (a * BigInt(rateBp)) / 10000n;
       var hi = (a * BigInt(rateBp) * 4n) / 10000n;
       proj.textContent = a ? usd(lo) + ' \u2013 ' + usd(hi) : '\u2013';
-      note.textContent = 'before the 15% fee';
+      note.textContent = 'no fee taken';
     }
     if (msg) { cta.textContent = msg; return; }
     if (a === 0n) return say('Enter an amount', true);
@@ -37,7 +37,7 @@
     try {
       var b = await fetch('/wallet/balance', { cache: 'no-store' }).then(function (r) { return r.json(); });
       avail = BigInt(b.balance || '0');
-      rateBp = Number(b.lastRateBp || 100);
+      rateBp = Number(b.lastRateBp || 200);
       balEl.textContent = usd(avail);
       paint();
       calc();
@@ -111,9 +111,9 @@
 
   function openConfirm(a) {
     if (ov) return;
-    var bp = BigInt(rateBp || 100);
+    var bp = BigInt(rateBp || 200);
     var gross = (a * bp * 30n) / 10000n;
-    var net = (gross * 8500n) / 10000n;
+    var net = gross;
     var unl = new Date(Date.now() + 30 * 86400000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
     ov = document.createElement('div');
@@ -123,12 +123,12 @@
       + '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">'
       + '<h3 id="cfTitle" style="margin:0;font-size:16px;font-weight:600">Confirm stake</h3>'
       + '<button type="button" data-x style="margin-left:auto;background:none;border:0;color:var(--mut);font-size:19px;line-height:1;cursor:pointer">&times;</button></div>'
-      + '<p style="margin:0 0 12px;color:var(--mut);font-size:12px">At the current rate of ' + (Number(rateBp || 100) / 100).toFixed(2) + '% per day.</p>'
+      + '<p style="margin:0 0 12px;color:var(--mut);font-size:12px">At the current rate of ' + (Number(rateBp || 200) / 100).toFixed(2) + '% per day.</p>'
       + rowHtml('Amount', usd(a))
       + rowHtml('Term', '30 days')
       + rowHtml('Unlocks', unl)
       + rowHtml('Projected credit', usd(gross))
-      + rowHtml('After 15% fee', usd(net))
+      + rowHtml('Fee', usd(0n))
       + '<p style="margin:12px 0 14px;font-size:11.5px;color:var(--mut);line-height:1.5">Locked for the full term. Credit vests in four 6-hour slices and is withdrawable as it lands.</p>'
       + '<div style="display:flex;gap:10px">'
       + '<button type="button" data-x style="flex:1;background:none;border:1px solid var(--line2);border-radius:12px;padding:11px;color:var(--txt);font:inherit;cursor:pointer">Cancel</button>'
@@ -179,14 +179,14 @@
     if (!cAmt || !cRng) return;
     var a = Math.min(250000, Math.max(10, Number(cAmt.value) || 10));
     var comp = scSw ? scSw.classList.contains('on') : true;
-    var r = (rateBp || 100) / 10000;
-    var rn = r * 0.85;
+    var r = (rateBp || 200) / 10000;
+    var rn = r;
     cRng.style.setProperty('--p', ((a - 10) / 249990 * 100).toFixed(2) + '%');
 
     var bal = a, simple = a, gross = 0, net = 0, p1 = [], p2 = [];
     for (var i = 1; i <= 30; i++) {
       var g = bal * r;
-      var n = g * 0.85;
+      var n = g;
       gross += g;
       net += n;
       if (comp) bal += n;
