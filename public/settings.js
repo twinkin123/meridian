@@ -100,7 +100,7 @@
     ov.className = 'st-overlay';
     ov.innerHTML = '<div class="st-sheet" role="dialog" aria-modal="true" aria-label="Settings">'
       + '<div class="st-head"><div class="st-ico">&#9881;</div><h3>Settings</h3><button class="st-x" type="button" aria-label="Close">&times;</button></div>'
-      + '<div class="st-card"><span class="lbl">Account</span><p class="hint" id="stEmail"></p><p class="hint">No KYC on this account. Access is geo-restricted.</p>'
+      + '<div class="st-card"><span class="lbl">Account</span><p class="hint" id="stEmail"></p><p class="hint">No KYC on this account.</p>'
       + '<div class="row"><button class="btn" id="stLogout" type="button">Log out</button></div></div>'
       + '<div class="st-card"><span class="lbl">Active sessions</span><p class="hint">Everywhere this account is signed in. Revoke anything you do not recognise.</p>'
       + '<ul class="st-sess" id="stSess"></ul>'
