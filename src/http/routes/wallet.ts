@@ -20,13 +20,15 @@ wallet.get('/balance', requireUser, async (req, res) => {
        coalesce((select balance from v_balance where user_id=$1 and code='2050'),0) h, coalesce((select balance from v_balance where user_id=$1 and code='2070'),0) l, (coalesce((select sum(commission_usd) from referral_ledger where referrer_id=$1),0) - coalesce((select sum(from_rewards) from withdrawals where user_id=$1 and status::text not in ('failed','rejected','cancelled')),0)) rw, coalesce((select sum(amount) from vesting where user_id=$1 and released_at is null),0) p, (select min(due_at) from vesting where user_id=$1 and released_at is null) nx, ((select coalesce(sum(amount),0) from vesting where user_id=$1) + (select coalesce(sum(commission_usd),0) from referral_ledger where referrer_id=$1))::text life`,
     [uid],
   );
+  const cr = await one<{ r: number | null; d: string }>(`select rate_bp r, day::text d from credit_runs where day <= (now() at time zone 'utc')::date order by day desc limit 1`);
+  const creditPct = cr && cr.d >= '2026-12-05' && cr.r != null ? (cr.r / 100).toFixed(2) : null;
   res.json({
     userId: uid,
     email: r.em,
     balance: r.b,
     referralCode: (await one<{ c: string | null }>(`select referral_code c from users where id=$1`, [uid]))?.c ?? null,
     invited: Number((await one<{ n: string }>(`select count(*)::text n from users where referred_by=$1`, [uid]))?.n ?? 0),
-    referralEarned: (await one<{ e: string }>(`select coalesce(sum(commission_usd),0)::text e from referral_ledger where referrer_id=$1`, [uid]))?.e ?? '0', lastRateBp: (await one<{ r: number | null }>(`select rate_bp r from credit_runs where day <= (now() at time zone 'utc')::date order by day desc limit 1`))?.r ?? null,
+    referralEarned: (await one<{ e: string }>(`select coalesce(sum(commission_usd),0)::text e from referral_ledger where referrer_id=$1`, [uid]))?.e ?? '0', lastRateBp: cr?.r ?? null, creditPct,
     referrals: (await pool.query<{ id: string; email: string; created_at: string; invested: string; same_ip: boolean }>(
       `select u.id, u.email, u.created_at,
               coalesce(sum(case when d.status='credited' then d.usd_at_det else 0 end),0)::text invested,
