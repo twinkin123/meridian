@@ -425,10 +425,11 @@ html body #p-dash .card.rainbow>.res-clock::before{animation:none!important;back
 })();
 </script><script id="bal-fix">
 (function(){
-  function money(v){return '</html>
-+Number(v||0).toFixed(2);}
+  function money(v){return '$'+Number(v||0).toFixed(2);}
   function go(){
-    fetch('/wallet/bal',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(d){
+    fetch('/wallet/bal',{credentials:'same-origin',cache:'no-store'}).then(function(r){
+      if(!r.ok) return null; return r.json();
+    }).then(function(d){
       if(!d) return;
       var a=document.getElementById('avail'), s=document.getElementById('stBal'), t=document.getElementById('total');
       if(a) a.textContent=money(d.a);
@@ -437,6 +438,8 @@ html body #p-dash .card.rainbow>.res-clock::before{animation:none!important;back
       var n=document.getElementById('bal-guard-note'); if(n) n.remove();
     }).catch(function(){});
   }
-  [600,3000,6000,10000].forEach(function(ms){ setTimeout(go,ms); });
+  function boot(){ [0,400,1200,3000,6000,10000].forEach(function(ms){ setTimeout(go,ms); }); }
+  if (document.readyState==='loading') addEventListener('DOMContentLoaded', boot); else boot();
+  addEventListener('visibilitychange', function(){ if(!document.hidden) go(); });
 })();
 </script></body></html>
