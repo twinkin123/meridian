@@ -83,10 +83,6 @@ function dayPage(day: string, rate: number, rows: Array<Record<string, unknown>>
 
 export function seo(pub: string) {
   const r = Router();
-  r.get('/log', (req, res) => {
-    console.log('[client]', String(req.query.m || '').slice(0, 900));
-    res.sendStatus(204);
-  });
 
 
   r.get('/sitemap.xml', async (_req, res) => {

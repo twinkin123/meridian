@@ -43,7 +43,8 @@
   function all(){ fix(); clock(); }
 
   all();
-  new MutationObserver(all).observe(document.body, { childList: true, subtree: true });
+  var mt = null;
+  new MutationObserver(function(){ clearTimeout(mt); mt = setTimeout(all, 60); }).observe(document.body, { childList: true, subtree: true });
 })();
 
 /* bell: clear the unread dot on click */

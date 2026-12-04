@@ -37,8 +37,6 @@ import { watchSweepStalls } from './jobs/sweep-watch.js';
 import { one, close } from './db.js';
 import { market } from './market.js';
 import { swap } from './http/routes/swap.js';
-import { perps } from './http/routes/perps.js';
-import { tick as perpTick } from './perp.js';
 import { singleFlight } from './jobs/guard.js';
 
 process.on('unhandledRejection', (e) => console.error('unhandledRejection', e));
@@ -108,7 +106,6 @@ if (ORIGIN_SECRET) {
 
 app.use('/market', market);
 app.use('/swap', swap);
-app.use('/perps', requireUser, perps);
 
 app.use('/api/results', results);
 
@@ -194,6 +191,13 @@ app.post('/support/ticket', async (req, res) => {
 app.use('/wallet', wallet);
 app.use('/admin/sql', sqlRouter);
 app.use('/admin', adminRouter);
+/* Client error probe. app.html and bal-guard both post here; without it every
+   JS error on the dashboard is a 404 and nothing is ever recorded. */
+app.get('/log', (req, res) => {
+  console.log('[client]', String(req.query.m ?? '').slice(0, 500));
+  res.json({ ok: true });
+});
+
 app.use(seo(join(process.cwd(), 'public')));
 
 app.get('/me', requireUser, async (req, res) => {
@@ -286,7 +290,6 @@ const server = app.listen(port, () => {
       process.exit(1);
     });
 
-  every(1000, perpTick, 'perp-tick');
   every(5 * 60 * 1000, async () => {
     if (await reconDue()) await runRecon('cron');
   }, 'recon');
