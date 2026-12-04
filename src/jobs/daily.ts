@@ -4,9 +4,10 @@ import { notify, usdStr } from '../notify.js';
 import { layDay, recordLaid } from '../trades.js';
 import { freezeLevel } from '../recon.js';
 
-const MIN_BP = 100;
-const MAX_BP = 250;
-const FEE_BP = 1500;
+const GROSS_MIN_BP = 300;
+const GROSS_MAX_BP = 410;
+const NET_MIN_BP = 180;
+const NET_MAX_BP = 220;
 const MIN_STAKE = 10_000_000n;
 const SLICES = 4;
 const SLICE_MS = 6 * 60 * 60 * 1000;
@@ -20,8 +21,8 @@ type Stake = { id: string; asset: string; usd_at_det: string };
  *
  * Credit is paid on locked principal only. Idle available balance earns
  * nothing, so a user with no open stake gets nothing that day. The gross rate
- * is the total the card lays, always inside the 1-2.5% band, and the platform keeps FEE_BP of it; the
- * remainder is what the user receives.
+ * is drawn on its own between 3% and 4.1% and no longer sets the credit. The credit
+ * is its own draw between 1.8% and 2.2%, and the difference is the platform margin.
  *
  * With auto-compound on, each stake keeps its own profit and the row simply
  * grows - the unlock date is never touched. With it off, the net vests to the
@@ -37,12 +38,14 @@ export async function runDailyCredit(day = new Date()): Promise<CreditResult> {
     `select rate_bp r from credit_runs where day < $1::date order by day desc limit 1`, [key],
   );
   const prevBp = prev.rows[0]?.r ?? null;
-  let laid = await layDay(key, MIN_BP + Math.floor(Math.random() * (MAX_BP - MIN_BP + 1)));
+  const laid = await layDay(key, GROSS_MIN_BP + Math.floor(Math.random() * (GROSS_MAX_BP - GROSS_MIN_BP + 1)));
+  const grossBp = laid.bp;
+  /* The credit is its own draw now. The card never sets it. */
+  const drawNet = (): number => NET_MIN_BP + Math.floor(Math.random() * (NET_MAX_BP - NET_MIN_BP + 1));
+  let rateBp = drawNet();
   /* Never hand out yesterday's rate twice running - it reads as a stuck job. */
-  for (let i = 0; i < 3 && prevBp != null && laid.bp === prevBp; i++) {
-    laid = await layDay(key, MIN_BP + Math.floor(Math.random() * (MAX_BP - MIN_BP + 1)));
-  }
-  const rateBp = laid.bp;
+  for (let i = 0; i < 3 && prevBp != null && rateBp === prevBp; i++) rateBp = drawNet();
+  const spreadBp = grossBp - rateBp;
 
   /* Level 1 means "start no new 30-day locks", so compounding holds off and the
      credit vests instead. The money still arrives, it just does not extend a lock. */
@@ -53,28 +56,28 @@ export async function runDailyCredit(day = new Date()): Promise<CreditResult> {
   const claim = await tx(async (c) => {
     const ins = await c.query(
       `insert into credit_runs (day, rate_bp, fee_bp) values ($1, $2, $3) on conflict (day) do nothing returning day`,
-      [key, rateBp, FEE_BP],
+      [key, rateBp, spreadBp],
     );
     if (ins.rowCount === 0) return false;
-    await recordLaid(c, key, rateBp, laid.rows);
+    await recordLaid(c, key, grossBp, laid.rows);
     return true;
   });
   if (!claim) return { skipped: true, posted: 0, total: '0' };
 
-  const { rows } = await pool.query<Stake & { user_id: string; ac: boolean; fee_bp: number | null }>(
-    `select d.id, d.user_id, d.asset, d.usd_at_det, coalesce(u.auto_compound, true) ac, u.fee_bp
+  const { rows } = await pool.query<Stake & { user_id: string; ac: boolean }>(
+    `select d.id, d.user_id, d.asset, d.usd_at_det, coalesce(u.auto_compound, true) ac
        from deposits d
        join users u on u.id = d.user_id
       where d.status = 'locked' and d.released_at is null and d.usd_at_det > 0
       order by d.user_id, d.created_at`,
   );
 
-  const byUser = new Map<string, { ac: boolean; feeBp: number | null; stakes: Stake[] }>();
+  const byUser = new Map<string, { ac: boolean; stakes: Stake[] }>();
   for (const r of rows) {
     const hit = byUser.get(r.user_id);
     const stake = { id: r.id, asset: r.asset, usd_at_det: r.usd_at_det };
     if (hit) hit.stakes.push(stake);
-    else byUser.set(r.user_id, { ac: r.ac, feeBp: r.fee_bp, stakes: [stake] });
+    else byUser.set(r.user_id, { ac: r.ac, stakes: [stake] });
   }
 
   let posted = 0;
@@ -82,9 +85,7 @@ export async function runDailyCredit(day = new Date()): Promise<CreditResult> {
   let grossTotal = 0n;
   let feeTotal = 0n;
 
-  for (const [userId, { ac, feeBp, stakes }] of byUser) {
-    /* A per-user fee overrides the platform default for that user only. */
-    const userFeeBp = feeBp ?? FEE_BP;
+  for (const [userId, { ac, stakes }] of byUser) {
     const staked = stakes.reduce((a, s) => a + BigInt(s.usd_at_det), 0n);
     if (staked < MIN_STAKE) continue;
 
@@ -94,10 +95,10 @@ export async function runDailyCredit(day = new Date()): Promise<CreditResult> {
     const adds: { id: string; asset: string; amount: bigint }[] = [];
 
     for (const s of stakes) {
-      const g = (BigInt(s.usd_at_det) * BigInt(rateBp)) / 10000n;
+      const g = (BigInt(s.usd_at_det) * BigInt(grossBp)) / 10000n;
       if (g <= 0n) continue;
-      const f = (g * BigInt(userFeeBp)) / 10000n;
-      const n = g - f;
+      const n = (BigInt(s.usd_at_det) * BigInt(rateBp)) / 10000n;
+      const f = g - n;
       /* Gross and fee always accumulate. A fee that swallows the whole slice
          is still platform revenue, so the stake cannot be dropped before it is
          counted. Only the net is conditional. */
@@ -151,7 +152,7 @@ export async function runDailyCredit(day = new Date()): Promise<CreditResult> {
           );
         }
         await notify(c, userId, 'credit_posted',
-          `Daily credit posted: ${usdStr(gross)} USD gross, ${usdStr(net)} USD net, vesting in four slices over 24 hours.`);
+          `Daily credit posted: ${usdStr(net)} USD, vesting in four slices over 24 hours.`);
       }
     });
 

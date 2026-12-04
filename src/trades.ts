@@ -3,14 +3,28 @@ import { prices, SYM, minutesOn } from './market.js';
 
 type Q = { query: (text: string, params?: any[]) => Promise<any> };
 
-const MIN_RATE_BP = 100;
-const MAX_RATE_BP = 250;
+const LEGACY_FLOOR_BP = 100;
 const LEGACY_CEIL_BP = 320;
+const CARD_FLOOR_BP = 300;
+const CARD_CEIL_BP = 410;
 const CAP_FROM = '2026-12-01';
+const CARD_FROM = '2026-12-01';
 
-/** Rate ceiling for a day: days before 1 Dec keep the old 320, everything after is capped. */
+/** Rate ceiling for a day. Days before 1 Dec keep the old 320, after the card switch it is 410. */
 function ceilFor(day: string): number {
-  return day < CAP_FROM ? LEGACY_CEIL_BP : MAX_RATE_BP;
+  return day < CAP_FROM ? LEGACY_CEIL_BP : CARD_CEIL_BP;
+}
+
+/** Rate floor for a day. Days before the card switch keep the old 100bp base. */
+function floorFor(day: string): number {
+  return day < CARD_FROM ? LEGACY_FLOOR_BP : CARD_FLOOR_BP;
+}
+
+/** A card total drawn on its own, in the day's band. The credit no longer sets it. */
+export function grossFor(day: string): number {
+  const lo = floorFor(day);
+  const hi = ceilFor(day);
+  return lo + Math.floor(Math.random() * (hi - lo + 1));
 }
 
 /* Stablecoins are cash, not a position. They are dropped at the book, so the
@@ -197,7 +211,7 @@ function swing(s: number[]): number {
 
 function generate(day: string, rateBp: number, book: Series, _live = true): Row[] {
   const r = seed(day);
-  const dayBp = Math.max(MIN_RATE_BP, Math.min(ceilFor(day), Math.round(rateBp)));
+  const dayBp = Math.max(floorFor(day), Math.min(ceilFor(day), Math.round(rateBp)));
   const cap = Math.max(60, Math.round(dayBp));
 
   const pool = Object.keys(book)
@@ -205,6 +219,9 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     .map((s) => [s, swing(book[s]!)] as [string, number])
     .sort((x, y) => y[1] - x[1]);
   if (!pool.length) return [];
+  /* Ranking alone makes every card start from the same few names. Jitter the
+     order so mid-swing coins get drawn too. */
+  shuffle(pool, r);
 
   const n = Math.min(pool.length, MIN_ROWS + Math.floor(r() * (MAX_ROWS - MIN_ROWS + 1)));
 
@@ -221,7 +238,7 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
   const bag: string[] = [];
   for (const s of syms) {
     bag.push(s);
-    if (MAJORS.includes(s)) bag.push(s, s);
+    if (MAJORS.includes(s) && r() < 0.5) bag.push(s);
   }
   const picks: string[] = [];
   for (let i = 0; i < n; i++) {
@@ -264,14 +281,27 @@ function generate(day: string, rateBp: number, book: Series, _live = true): Row[
     pcaps[i] = Math.max(FLOOR_BP, Math.min(cap, Math.round(mv)));
   }
 
+  /* A wide pool lets in names that can barely move, and a row is capped by its
+     own swing. The picks have to be able to carry the day between them, so the
+     weakest row gives way to the strongest unused name until there is headroom. */
+  const need = Math.round(dayBp * 1.15);
+  const spare = pool.filter(([s]) => !picks.includes(s)).sort((x, y) => y[1] - x[1]);
+  while (spare.length && pcaps.reduce((a, v) => a + v, 0) < need) {
+    let worst = 0;
+    for (let i = 1; i < n; i++) if (pcaps[i]! < pcaps[worst]!) worst = i;
+    const repl = spare.shift()!;
+    picks[worst] = repl[0];
+    pcaps[worst] = Math.max(FLOOR_BP, Math.min(cap, Math.round(repl[1])));
+  }
+
   const forced = Math.floor(r() * n);
   const scale = Math.min(1.6, Math.max(0.6, dayBp / 208));
   const target: number[] = [];
   for (let i = 0; i < n; i++) {
-    const losing = i === forced || r() < 0.45;
+    const losing = i === forced || r() < 0.28 + r() * 0.3;
     target[i] = losing
-      ? -Math.max(FLOOR_BP, Math.round((60 + r() * 120) * scale))
-      : Math.max(FLOOR_BP, Math.round((30 + r() * 90) * scale));
+      ? -Math.max(FLOOR_BP, Math.round((40 + r() * 200) * scale))
+      : Math.max(FLOOR_BP, Math.round((20 + r() * 150) * scale));
   }
 
   for (let i = 0; i < n; i++) {
@@ -748,7 +778,7 @@ export async function ensureDay(day: string): Promise<void> {
 
   if (exists) {
     if (exists.source === 'recorded' || !run) return;
-    await promoteDay(day, run.rate_bp);
+    await promoteDay(day, grossFor(day));
     return;
   }
 
@@ -761,7 +791,7 @@ export async function ensureDay(day: string): Promise<void> {
     return;
   }
 
-  await createDay(day, Math.max(MIN_RATE_BP, Math.min(ceilFor(day), run.rate_bp)), 'recorded');
+  await createDay(day, grossFor(day), 'recorded');
 }
 
 export async function recordDay(c: Q, day: string, rateBp: number): Promise<void> {
@@ -805,7 +835,7 @@ export async function layDay(day: string, seedBp: number): Promise<{ bp: number;
      them exactly; every day from CAP_FROM on is hard capped at 250bp. */
   const ceil = ceilFor(day);
   const book = await anchorsForDay(prevDay(day));
-  const clamp = (v: number): number => Math.max(MIN_RATE_BP, Math.min(ceil, Math.round(v)));
+  const clamp = (v: number): number => Math.max(floorFor(day), Math.min(ceil, Math.round(v)));
   let bp = clamp(seedBp);
   let rows: Row[] = [];
   for (let k = 0; k < MAX_ATTEMPTS; k++) {
@@ -815,7 +845,7 @@ export async function layDay(day: string, seedBp: number): Promise<{ bp: number;
     /* A draw that misses is discarded and the day is rolled again at a fresh
        rate rather than published short. The rate is random anyway, so a retry
        costs nothing. */
-    bp = MIN_RATE_BP + Math.floor(Math.random() * (ceil - MIN_RATE_BP + 1));
+    bp = floorFor(day) + Math.floor(Math.random() * (ceil - floorFor(day) + 1));
   }
   /* Every attempt missed. One last draw with the repair passes enabled beats
      publishing whatever the final random miss happened to be. */
@@ -861,12 +891,13 @@ export async function refreshToday(): Promise<void> {
   forceLay = false;
   const run = await one<{ rate_bp: number }>(`select rate_bp from credit_runs where day = $1`, [day]);
   if (!run) return;
-  const rows = generate(day, Math.max(MIN_RATE_BP, Math.min(ceilFor(day), run.rate_bp)), await anchorsForDay(prevDay(day)), false);
+  const gross = grossFor(day);
+  const rows = generate(day, gross, await anchorsForDay(prevDay(day)), false);
   if (!rows.length) return;
   await tx(async (t) => {
     await t.query(
       `update trade_days set rate_bp = $2, source = 'recorded' where day = $1`,
-      [day, run.rate_bp],
+      [day, gross],
     );
     await t.query(`delete from trade_results where day = $1`, [day]);
     await insertRows(t as unknown as Q, day, rows);

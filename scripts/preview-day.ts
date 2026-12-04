@@ -26,7 +26,7 @@ if (loaded.length < 8) { console.log('under 8 symbols - generator would fall bac
 
 const laid = await layDay(day, want);
 const sum = laid.rows.reduce((a, r) => a + r.ret, 0);
-const cap = Math.max(60, Math.round(want));
+const cap = Math.max(60, Math.round(laid.bp));
 
 console.log(`\nTrade results        ${day.toUpperCase()}`);
 console.log(`Session: ${pd}                       +${(sum / 100).toFixed(2)}%`);
@@ -37,8 +37,8 @@ for (const r of laid.rows) {
 console.log('---------------------------------------------------------');
 
 const A: Array<[string, boolean, string]> = [];
-A.push(['total is exactly ' + want, sum === want, sum + 'bp']);
-A.push(['header reads ' + (want / 100).toFixed(2) + '%', (sum / 100).toFixed(2) === (want / 100).toFixed(2), (sum / 100).toFixed(2) + '%']);
+A.push(['total is exactly ' + laid.bp, sum === laid.bp, sum + 'bp']);
+A.push(['header reads ' + (laid.bp / 100).toFixed(2) + '%', (sum / 100).toFixed(2) === (laid.bp / 100).toFixed(2), (sum / 100).toFixed(2) + '%']);
 const dev = (r: any, w: string) => { const p = pxAt(book[r.symbol], r[w]); return Math.abs(r[w === 'opened' ? 'open' : 'close'] - p) / (10 ** -decOf(p)); };
 const worst = Math.max(...laid.rows.map((r) => Math.max(dev(r, 'opened'), dev(r, 'closed'))));
 A.push(['every price is the real print', worst <= 0.5 + 1e-9, 'worst ' + worst.toFixed(3) + ' tick']);
@@ -50,7 +50,7 @@ A.push(['4-7 rows', laid.rows.length >= 4 && laid.rows.length <= 7, laid.rows.le
 A.push(['both sides', new Set(laid.rows.map((r) => r.side)).size === 2 || laid.rows.length < 4, laid.rows.length + ' rows']);
 A.push(['no repeated ticker', new Set(laid.rows.map((r) => r.symbol)).size === laid.rows.length, laid.rows.length + ' rows']);
 A.push(['rows within 10..cap+10', laid.rows.every((r) => Math.abs(r.ret) >= 10 && Math.abs(r.ret) <= cap + 10), 'cap ' + cap]);
-A.push(['deterministic', JSON.stringify((await layDay(day, want)).rows) === JSON.stringify(laid.rows), '']);
+A.push(['deterministic', JSON.stringify((await layDay(day, laid.bp)).rows) === JSON.stringify(laid.rows), '']);
 
 for (const [n, ok, note] of A) console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${n}${note ? '  [' + note + ']' : ''}`);
 const bad = A.filter((a) => !a[1]).length;
