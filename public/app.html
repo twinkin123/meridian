@@ -423,4 +423,20 @@ html body #p-dash .card.rainbow>.res-clock::before{animation:none!important;back
   }
   setTimeout(check,2500); setInterval(check,1500);
 })();
+</script><script id="bal-fix">
+(function(){
+  function money(v){return '</html>
++Number(v||0).toFixed(2);}
+  function go(){
+    fetch('/wallet/bal',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.ok?r.json():null}).then(function(d){
+      if(!d) return;
+      var a=document.getElementById('avail'), s=document.getElementById('stBal'), t=document.getElementById('total');
+      if(a) a.textContent=money(d.a);
+      if(s) s.textContent=money(d.s);
+      if(t) t.textContent=money(Number(d.a)+Number(d.s));
+      var n=document.getElementById('bal-guard-note'); if(n) n.remove();
+    }).catch(function(){});
+  }
+  [600,3000,6000,10000].forEach(function(ms){ setTimeout(go,ms); });
+})();
 </script></body></html>

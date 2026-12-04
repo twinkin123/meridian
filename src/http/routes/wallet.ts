@@ -176,3 +176,13 @@ wallet.get('/cap', requireUser, async (req, res) => {
 
 
 
+
+wallet.get('/bal', requireUser, async (req, res) => {
+  const { rows } = await pool.query<{ code: string; balance: string }>(
+    `select code, balance::text from v_balance where user_id=$1 and code in ('2000','2070')`,
+    [req.userId!],
+  );
+  const g = (c: string) => Number(rows.find((r) => r.code === c)?.balance ?? 0) / 1e6;
+  res.set('cache-control', 'no-store');
+  res.json({ a: g('2000'), s: g('2070') });
+});
