@@ -10,20 +10,30 @@ export function bpFor(usd: bigint): number {
   return 1200;
 }
 
-/** Pays the referrer once, on the referred user's first credited deposit. */
+/**
+ * Pays the referrer on a stake. The referred user's first stake pays the full
+ * tier; every stake after it pays half. Deposits alone pay nothing.
+ */
 export async function payReferral(t: Tx, userId: string, depositId: string, usd: bigint): Promise<bigint> {
   if (usd <= 0n) return 0n;
 
   const u = await t.query<{ referred_by: string | null }>('select referred_by from users where id=$1', [userId]);
   const referrer = u.rows[0]?.referred_by;
-  if (!referrer) return 0n;
+  if (!referrer || referrer === userId) return 0n;
 
-  const claim = await t.query('update users set referral_paid_at = now() where id = $1 and referral_paid_at is null returning id', [userId]);
-  if ((claim.rowCount ?? 0) === 0) return 0n;
+  /* referral_paid_at is the first/restake switch: it flips on the first stake and
+     never again, so every later call is known to be a restake. */
+  const claim = await t.query(
+    'update users set referral_paid_at = now() where id = $1 and referral_paid_at is null returning id',
+    [userId],
+  );
+  const first = (claim.rowCount ?? 0) > 0;
 
-  const bp = bpFor(usd);
+  const bp = first ? bpFor(usd) : Math.floor(bpFor(usd) / 2);
   const commission = (usd * BigInt(bp)) / 10000n;
   if (commission <= 0n) return 0n;
+
+  const period = first ? `stake:${depositId}` : `restake:${depositId}`;
 
   const inv = await t.query<{ n: string }>('select count(*)::text n from users where referred_by=$1', [referrer]);
 
@@ -35,19 +45,19 @@ export async function payReferral(t: Tx, userId: string, depositId: string, usd:
 
   await ensure(t, referrer);
 
-  const txId = await post(t, 'ReferralCommission', `ref:first:${depositId}`, [
+  const txId = await post(t, 'ReferralCommission', `ref:${period}`, [
     { code: '2000', owner: referrer, amount: -commission },
     { code: '5010', amount: commission },
   ]);
 
-  await t.query('insert into referral_ledger (period, referrer_id, invited, base_usd, rate_bp, commission_usd, tx_id, same_ip) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (period, referrer_id) do nothing',
-
-
-    [`first:${depositId}`, referrer, Number(inv.rows[0]?.n ?? 0), usd.toString(), bp, commission.toString(), txId, sameIp]);
-
+  const ins = await t.query(
+    'insert into referral_ledger (period, referrer_id, invited, base_usd, rate_bp, commission_usd, tx_id, same_ip) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (period, referrer_id) do nothing returning id',
+    [period, referrer, Number(inv.rows[0]?.n ?? 0), usd.toString(), bp, commission.toString(), txId, sameIp],
+  );
+  if ((ins.rowCount ?? 0) === 0) return 0n;
 
   await notify(t, referrer, 'referral_commission',
-    `${usdStr(commission)} USD commission from a referral's first deposit.`);
+    `${usdStr(commission)} USD commission from a referral's ${first ? 'first stake' : 'restake'}.`);
 
   return commission;
 }

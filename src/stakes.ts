@@ -3,6 +3,7 @@ import { tx } from './db.js';
 import { post } from './ledger/post.js';
 import { freezeLevel } from './recon.js';
 import { notify, usdStr } from './notify.js';
+import { payReferral } from './referrals.js';
 
 /** Smallest stake a user can open, in USD micro. */
 export const MIN_STAKE = 10_000_000n;
@@ -41,6 +42,7 @@ export async function stake(userId: string, amount: bigint): Promise<StakeResult
       { code: '2000', owner: userId, amount },
       { code: '2070', owner: userId, amount: -amount },
     ]);
+    await payReferral(c, userId, id, amount);
     await notify(c, userId, 'stake_started', `${usdStr(amount)} USD locked for ${STAKE_DAYS} days.`);
 
     return { ok: true, id };

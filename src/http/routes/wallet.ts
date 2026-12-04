@@ -32,7 +32,7 @@ wallet.get('/balance', requireUser, async (req, res) => {
     referrals: (await pool.query<{ id: string; email: string; created_at: string; invested: string; same_ip: boolean }>(
       `select u.id, u.email, u.created_at,
               coalesce(sum(case when d.status='credited' then d.usd_at_det else 0 end),0)::text invested,
-              exists(select 1 from referral_ledger rl join deposits dd on rl.period = 'first:' || dd.id::text where dd.user_id = u.id and rl.same_ip) same_ip
+              exists(select 1 from referral_ledger rl join deposits dd on rl.period in ('stake:' || dd.id::text, 'restake:' || dd.id::text) where dd.user_id = u.id and rl.same_ip) same_ip
          from users u
          left join deposits d on d.user_id = u.id
         where u.referred_by = $1

@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { env } from '../../env.js';
 import { tx, one, pool } from '../../db.js';
 import { post } from '../../ledger/post.js';
-import { payReferral } from '../../referrals.js';
 import { ensure } from '../../ledger/accounts.js';
 import { getTx } from '../../solana/rpc.js';
 import { matchDeposit, usdMicro } from '../../solana/match.js';
@@ -116,7 +115,6 @@ export async function processSig(sig: string): Promise<void> {
         [uid, sig, m.asset, qty.toString(), usd.toString(), memos[0] ?? null, memos[1] ?? null],
       );
       if (row.rowCount === 0) return;
-      const depId = row.rows[0]?.id as string | undefined;
 
       await ensure(c, uid);
 
@@ -135,7 +133,6 @@ export async function processSig(sig: string): Promise<void> {
       } else {
         await notify(c, uid, 'deposit_credited', `${usdStr(usd)} USD received. It clears to available as soon as the sweep lands, then you can stake it.`);
       }
-      if (depId) await payReferral(c, uid, depId, usd);
     });
     /* A sweep can confirm before this row existed, so the sweep pass will
        never call release for it. Try now; the timer is the backstop. */
