@@ -38,7 +38,7 @@
 <h1>How the ledger and the sweeper actually work</h1>
 <p>Balances are not a column that gets edited. They are the sum of postings, and postings are immutable. Every transaction must net to zero across its legs, enforced by a deferred trigger, so a one-sided post cannot survive to commit.</p>
 <h2>The controls, named</h2>
-<p><strong>Append-only postings</strong> - nothing is updated in place. <strong>Zero-sum trigger</strong> - a transaction that does not balance fails. <strong>Three-leg reconciliation</strong> - ledger, chain and deposit records are compared every five minutes and a mismatch raises a suggestion. <strong>Rent-guarded sweeper</strong> - deposits move off addresses on a schedule without leaving the account below rent-exempt. <strong>15% payout cap</strong> - no single withdrawal may exceed 15% of the treasury, and the treasury must hold it.</p>
+<p><strong>Append-only postings</strong> - nothing is updated in place. <strong>Zero-sum trigger</strong> - a transaction that does not balance fails. <strong>Three-leg reconciliation</strong> - ledger, chain and deposit records are compared every five minutes and a mismatch raises a suggestion. <strong>Rent-guarded sweeper</strong> - deposits move off addresses on a schedule without leaving the account below rent-exempt.</p>
 <h2>What none of that covers</h2>
 <p>Solvency. A correct ledger is still a ledger of what is owed. The daily credit posts to expense, so ledger margin falls every single day a credit runs regardless of what the treasury holds. <a href="/risk">Read that part before depositing.</a></p>
 <a class="cta" href="/docs">Full documentation</a>
