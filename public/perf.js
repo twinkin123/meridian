@@ -12,7 +12,7 @@
       lastT = ts;
       const batch = q; q = [];
       for (let i = 0; i < batch.length; i++) {
-        if (batch[i].done) continue;
+        if (batch[i].done || dead.has(batch[i].key)) continue;
         try { batch[i].cb(ts); } catch (e) {}
       }
     }
@@ -24,7 +24,9 @@
     if (!drive) drive = native(flush);
     return rec.key;
   };
+  const dead = new Set();
   window.cancelAnimationFrame = function (key) {
+    dead.add(key);
     for (let i = 0; i < q.length; i++) if (q[i].key === key) { q[i].done = true; return; }
   };
 

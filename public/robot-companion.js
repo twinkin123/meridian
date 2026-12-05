@@ -20,7 +20,7 @@
   addEventListener('pointerdown', nudge, { passive: true });
   stage.addEventListener('click', nudge);
 
-  var raf = 0;
+  var raf = 0, running = false;
   function loop(now) {
     var docked = stage.classList.contains('is-docked');
     var k = docked ? 0.42 : 1;
@@ -41,14 +41,15 @@
       'translate3d(' + cx.toFixed(2) + 'px,' + cy.toFixed(2) + 'px,0) ' +
       'rotate(' + cr.toFixed(2) + 'deg) scale(' + s.toFixed(3) + ')';
 
-    raf = requestAnimationFrame(loop);
+    if (running) raf = requestAnimationFrame(loop);
   }
+  running = true;
   raf = requestAnimationFrame(loop);
 
   var vis = new IntersectionObserver(function (es) {
     es.forEach(function (e) {
-      if (e.isIntersecting) { if (!raf) raf = requestAnimationFrame(loop); }
-      else { cancelAnimationFrame(raf); raf = 0; }
+      if (e.isIntersecting) { if (!running) { running = true; raf = requestAnimationFrame(loop); } }
+      else { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
     });
   }, { threshold: 0 });
   vis.observe(stage);
