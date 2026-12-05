@@ -589,3 +589,14 @@ html body .main .stats .stat:nth-child(6){box-shadow:inset 2px 0 0 var(--mut2)!i
   html body .main .stat .lbl{font-size:9px!important;letter-spacing:.03em!important;line-height:1.25!important;white-space:normal!important;overflow-wrap:anywhere!important}
   html body .main .stat b{font-size:16px!important;margin-top:4px!important}
 }
+/* iOS crash fix (2026-12-05): an infinitely animated filter:drop-shadow() on every
+   card and stat gives each one its own GPU layer, repainted every frame. Scrolling the
+   dashboard on an iPhone runs the tab out of memory and iOS kills it ("Can't open this
+   page"). Phones and touch screens get the same static box-shadow glow with no filter
+   animation; the rainbow rim stays, it just stops spinning. */
+@media (max-width:900px),(pointer:coarse){
+  html body .main .card,
+  html body .main .stat,
+  html body .main .card.rainbow,
+  html body #p-dash .card.rainbow{animation:none!important;filter:none!important;will-change:auto!important}
+}

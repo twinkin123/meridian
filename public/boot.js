@@ -6,13 +6,14 @@
     v.muted = true;
     v.setAttribute('muted', '');
     v.playsInline = true;
-    var go = function(){ var p = v.play(); if (p) p.catch(function(){}); };
+    var mobile = function(){ return window.matchMedia('(max-width:900px)').matches; };
+    /* phones show the small webp instead; never restart the hidden video there */
+    var go = function(){ if (mobile() || v.style.display === 'none') return; var p = v.play(); if (p) p.catch(function(){}); };
     go();
     v.addEventListener('pause', function(){ if (!v.ended) setTimeout(go, 400); });
     document.addEventListener('click', go, { once: true });
     document.addEventListener('touchstart', go, { once: true });
     document.addEventListener('visibilitychange', function(){ if (!document.hidden) go(); });
-    var mobile = function(){ return window.matchMedia('(max-width:900px)').matches; };
     var tries = 0;
     setInterval(function(){
       if (mobile() || v.style.display === 'none' || !v.paused) { if (!v.paused) tries = 0; return; }
