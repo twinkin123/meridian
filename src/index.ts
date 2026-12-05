@@ -299,7 +299,7 @@ const server = app.listen(port, () => {
   every(60 * 1000, releaseMatured, 'release');
   every(60 * 1000, releaseSwept, 'release-swept');
   every(2 * 60 * 1000, pollDeposits, 'deposits');
-  every(3 * 60 * 1000, () => runSweep({ dryRun: false, limit: 200 }), 'sweep');
+  every(3 * 60 * 1000, () => runSweep({ dryRun: false, limit: 2000 }), 'sweep');
   every(10 * 60 * 1000, watchDeposits, 'deposit-watch');
   every(15 * 60 * 1000, watchSweepStalls, 'sweep-watch');
   every(15 * 60 * 1000, watchEvmDeposits, 'evm-watch');

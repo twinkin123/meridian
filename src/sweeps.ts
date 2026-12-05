@@ -316,13 +316,13 @@ export async function runSweep(opts: { dryRun: boolean; limit: number }) {
                ) desc,
                last_swept_at nulls first
       limit $1`,
-    [Math.min(opts.limit, 200)],
+    [Math.min(opts.limit, 5000)],
   );
 
   const results: Result[] = [];
   /* Per-address advisory locks make this safe, and each address blocks on a Privy
      settlement, so running them one at a time made a pass outlast its interval. */
-  const CONCURRENCY = Number(process.env.SWEEP_CONCURRENCY ?? 4);
+  const CONCURRENCY = Number(process.env.SWEEP_CONCURRENCY ?? 8);
   for (let i = 0; i < rows.length; i += CONCURRENCY) {
     await Promise.all(
       rows.slice(i, i + CONCURRENCY).map(async (r) => {
