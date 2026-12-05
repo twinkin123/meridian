@@ -51,3 +51,12 @@
     display: none !important;
   }
 }
+/* header: logo and account sit the same distance in from each edge (7.5vw, capped) */
+html body .site-head .wrap {
+  max-width: none !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding-left: clamp(18px, 7.5vw, 150px) !important;
+  padding-right: clamp(18px, 7.5vw, 150px) !important;
+  box-sizing: border-box !important;
+}
