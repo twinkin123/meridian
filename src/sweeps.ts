@@ -307,15 +307,6 @@ export async function runSweep(opts: { dryRun: boolean; limit: number }) {
                ) desc,
                u.last_swept_at nulls first
       limit $1`,
-    `select privy_address as deposit_address, privy_wallet_id, id
-       from users
-      where privy_address is not null and privy_wallet_id is not null
-      order by exists (
-                 select 1 from deposits d
-                  where d.user_id = id and d.status = 'unswept' and d.released_at is null
-               ) desc,
-               last_swept_at nulls first
-      limit $1`,
     [Math.min(opts.limit, 5000)],
   );
 
