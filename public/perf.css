@@ -43,3 +43,17 @@
 @media(max-width:700px){
   .card,.numbers-card,.ref-card,.swap-card,.swap-box,.nc-cell,.pr-row,.tier{box-shadow:0 0 22px -14px rgba(139,92,246,.5)!important}
 }
+/* robot stays in the hero: absolute, so it scrolls away with the hero instead of
+   following the viewport. The dock is neutralised the same way. */
+html body .robot-stage,
+html body .robot-stage.is-docked {
+  position: absolute !important;
+  top: 50vh !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: translate(-50%, -50%) !important;
+  transform-origin: 50% 50% !important;
+  transition: none !important;
+  will-change: auto !important;
+}
