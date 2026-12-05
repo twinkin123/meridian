@@ -266,7 +266,7 @@
     
     setLayer(p < 0.3 ? 0 : p < 0.64 ? 1 : 2);
 
-    var dots = document.querySelectorAll('.bp-rail i');
+    var dots = railDots;
     if (dots.length) {
       var idx = Math.min(dots.length - 1, Math.floor(p * dots.length));
       dots.forEach(function(d, n){ d.classList.toggle('on', n === idx); });
@@ -279,12 +279,14 @@
     cur += (target - cur) * 0.11;
     if (Math.abs(target - cur) < 0.0004) cur = target;
     paint(cur);
+    if (cur === target) { idle = true; return; }
     requestAnimationFrame(tick);
   }
 
   function onScroll(){
     target = progress();
-    if (reduce) { cur = target; paint(cur); }
+    if (reduce) { cur = target; paint(cur); return; }
+    if (idle) { idle = false; requestAnimationFrame(tick); }
   }
 
   layers.forEach(function(v){
