@@ -44,7 +44,8 @@
 
   all();
   var mt = null;
-  new MutationObserver(function(){ clearTimeout(mt); mt = setTimeout(all, 60); }).observe(document.body, { childList: true, subtree: true });
+  var runs = 0, obs = new MutationObserver(function(){ if (++runs > 40) { obs.disconnect(); return; } clearTimeout(mt); mt = setTimeout(all, 60); });
+  obs.observe(document.body, { childList: true, subtree: true });
 })();
 
 /* bell: clear the unread dot on click */

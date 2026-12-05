@@ -4,9 +4,10 @@
   const ctx = cv.getContext('2d');
   const host = cv.parentElement;
   let W = 0, H = 0, dpr = 1, raf = 0, running = false, t0 = 0, last = 0;
-  const FRAME = 1000 / 45, PI2 = Math.PI * 2;
+  const COARSE = matchMedia('(pointer:coarse)').matches;
+  const FRAME = 1000 / (COARSE ? 30 : 45), PI2 = Math.PI * 2;
 
-  const N = 900, GOLD = Math.PI * (3 - Math.sqrt(5)), pts = [];
+  const N = COARSE ? 420 : 900, GOLD = Math.PI * (3 - Math.sqrt(5)), pts = [];
   for (let i = 0; i < N; i++) {
     const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(Math.max(0, 1 - y * y)), th = i * GOLD;
     pts.push({ px: Math.cos(th) * r, pz: Math.sin(th) * r, y, nb: null });
