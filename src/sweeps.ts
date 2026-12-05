@@ -298,6 +298,15 @@ export async function runSweep(opts: { dryRun: boolean; limit: number }) {
   const reserveExtra = treasuryAtaReady ? 0n : RENT_EXEMPT;
 
   const { rows } = await pool.query(
+    `select u.privy_address as deposit_address, u.privy_wallet_id, u.id
+       from users u
+      where u.privy_address is not null and u.privy_wallet_id is not null
+      order by exists (
+                 select 1 from deposits d
+                  where d.user_id = u.id and d.status = 'unswept' and d.released_at is null
+               ) desc,
+               u.last_swept_at nulls first
+      limit $1`,
     `select privy_address as deposit_address, privy_wallet_id, id
        from users
       where privy_address is not null and privy_wallet_id is not null
