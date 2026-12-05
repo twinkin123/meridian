@@ -43,3 +43,11 @@
 @media(max-width:700px){
   .card,.numbers-card,.ref-card,.swap-card,.swap-box,.nc-cell,.pr-row,.tier{box-shadow:0 0 22px -14px rgba(139,92,246,.5)!important}
 }
+/* touch: no robot at all - no decoder, no companion loop, no stage */
+@media (pointer: coarse) {
+  html body .robot-stage,
+  html body .robot-frame,
+  html body .robot-frame video {
+    display: none !important;
+  }
+}
