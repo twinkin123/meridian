@@ -831,8 +831,9 @@ function fits(rows: Row[], dayBp: number): boolean {
 }
 
 export async function layDay(day: string, seedBp: number): Promise<{ bp: number; rows: Row[] }> {
-  /* Days laid before CAP_FROM keep the old 320 ceiling so a re-lay reproduces
-     them exactly; every day from CAP_FROM on is hard capped at 250bp. */
+  /* Days before CARD_FROM keep the old 100-320 band so a re-lay reproduces them
+     exactly; from CARD_FROM on the band is 300-410. The DB check follows the same
+     two bands (migration 0062). */
   const ceil = ceilFor(day);
   const book = await anchorsForDay(prevDay(day));
   const clamp = (v: number): number => Math.max(floorFor(day), Math.min(ceil, Math.round(v)));
