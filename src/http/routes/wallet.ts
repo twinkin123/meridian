@@ -178,13 +178,16 @@ wallet.get('/cap', requireUser, async (req, res) => {
 
 
 wallet.get('/bal', requireUser, async (req, res) => {
+  const uid = req.userId!;
   const { rows } = await pool.query<{ code: string; balance: string }>(
-    `select code, balance::text from v_balance where user_id=$1 and code in ('2000','2050','2060','2070')`,
-    [req.userId!],
+    `select code, balance::text from v_balance where user_id=$1 and code in ('2000','2050','2070')`,
+    [uid],
   );
   const g = (c: string) => Number(rows.find((r) => r.code === c)?.balance ?? 0) / 1e6;
+  const pend = await one<{ p: string }>(
+    `select coalesce(sum(amount),0)::text p from vesting where user_id=$1 and released_at is null`,
+    [uid],
+  );
   res.set('cache-control', 'no-store');
-  /* 2060 is the escrow the pending vesting sits in; it is not added separately. */
-  const pend = await one<{ p: string }>(`select coalesce(sum(amount),0)::text p from vesting where user_id=$1 and released_at is null`, [req.userId!]);
   res.json({ a: g('2000'), h: g('2050'), p: Number(pend?.p ?? 0) / 1e6, s: g('2070') });
 });
