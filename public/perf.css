@@ -66,13 +66,13 @@ html body .robot-stage.is-docked {
     top: calc(58vh + 30px) !important;
   }
 }
-/* header row: capped and centred - mark left, account right, nav centred.
-   1680 is the knob: lower it to pull both ends in. */
+/* header row matches the dashboard header (.top): full width, 20px gutters, 60px tall */
 html body .site-head .wrap {
-  max-width: 1680px !important;
+  max-width: none !important;
   width: 100% !important;
-  margin: 0 auto !important;
-  padding-left: 24px !important;
-  padding-right: 24px !important;
+  margin: 0 !important;
+  padding-left: 20px !important;
+  padding-right: 20px !important;
+  height: 60px !important;
   box-sizing: border-box !important;
 }
