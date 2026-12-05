@@ -66,11 +66,12 @@ html body .robot-stage.is-docked {
     top: calc(58vh + 30px) !important;
   }
 }
-/* header row goes full-bleed: mark hard left, account hard right, nav stays centred */
+/* header row: capped and centred - mark left, account right, nav centred.
+   1680 is the knob: lower it to pull both ends in. */
 html body .site-head .wrap {
-  max-width: none !important;
+  max-width: 1680px !important;
   width: 100% !important;
-  margin: 0 !important;
+  margin: 0 auto !important;
   padding-left: 24px !important;
   padding-right: 24px !important;
   box-sizing: border-box !important;
