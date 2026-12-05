@@ -6,7 +6,19 @@ html body #p-dash .card.rainbow{background:#0b0b10!important;background-image:no
 html body #p-dash .card.rainbow::before{display:none!important;content:none!important;clip-path:none!important;background:none!important}
 html body #p-dash .card.rainbow>.res-clock::before{animation:none!important;background-image:linear-gradient(#2b1b56,#170f2e)!important}
 }@media(max-width:900px){html,body{overflow-x:hidden}.res{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%}}
-</style><script>window.onerror=function(m,s,l,c){try{fetch("/log?m="+encodeURIComponent(m+" @"+l+":"+c+" "+location.pathname))}catch(e){}var d=document.getElementById("errBox");if(!d){d=document.createElement("div");d.id="errBox";d.style.cssText="position:fixed;left:8px;right:8px;bottom:70px;z-index:9999;background:#1a0505;color:#ff9a9a;font:11px/1.4 monospace;padding:8px;border-radius:8px;white-space:pre-wrap";document.body.appendChild(d)}d.textContent+=(d.textContent?"\n":"")+m+" @"+l+":"+c};</script></head><body><script>function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}</script><header class="top">  <a class="brand" href="/"><img class="brand-mark" src="/img/quvio-mark.png" alt="Quvio" height="50" decoding="async"></a><span class="welcome" id="welcome"></span>
+</style><script>window.onerror=function(m,s,l,c){try{fetch("/log?m="+encodeURIComponent(m+" @"+l+":"+c+" "+location.pathname))}catch(e){}var d=document.getElementById("errBox");if(!d){d=document.createElement("div");d.id="errBox";d.style.cssText="position:fixed;left:8px;right:8px;bottom:70px;z-index:9999;background:#1a0505;color:#ff9a9a;font:11px/1.4 monospace;padding:8px;border-radius:8px;white-space:pre-wrap";document.body.appendChild(d)}d.textContent+=(d.textContent?"\n":"")+m+" @"+l+":"+c};</script><style id="plain-cursor">
+/* cur.js hides the system pointer via .hasc. Put it back and drop the drawn one. */
+html.hasc, html.hasc body, html.hasc * { cursor: auto !important; }
+html.hasc a, html.hasc button, html.hasc [role="button"], html.hasc label,
+html.hasc summary, html.hasc .btn, html.hasc .chip, html.hasc .tier,
+html.hasc .pr-art, html.hasc .pr-row, html.hasc .swap-card { cursor: pointer !important; }
+html.hasc input, html.hasc textarea { cursor: text !important; }
+html.hasc input[type="checkbox"], html.hasc input[type="radio"],
+html.hasc input[type="range"], html.hasc select { cursor: pointer !important; }
+html.hasc [disabled], html.hasc .off { cursor: default !important; }
+#cur, #curd { display: none !important; }
+</style>
+</head><body><script>function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}</script><header class="top">  <a class="brand" href="/"><img class="brand-mark" src="/img/quvio-mark.png" alt="Quvio" height="50" decoding="async"></a><span class="welcome" id="welcome"></span>
 <div class="hsearch" id="hsearch">
   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M16.5 16.5 21 21"></path></svg>
   <input id="hq" type="search" placeholder="Search anything" spellcheck="false" autocomplete="off" aria-label="Search">
