@@ -84,6 +84,18 @@ async function mark(id: number, status: string, error?: string): Promise<void> {
   );
 }
 
+async function skip(address: string, destination: string, reason: string): Promise<void> {
+  await pool.query(
+    `insert into sweeps (deposit_address, asset, amount_raw, destination, status, error, submitted_at)
+     select $1, '-', '0', $2, 'skipped', $3, now()
+      where exists (
+        select 1 from deposits d join users u on u.id = d.user_id
+         where u.privy_address = $1 and d.status = 'unswept' and d.released_at is null
+      )`,
+    [address, destination, reason],
+  ).catch(() => {});
+}
+
 async function inFlight(address: string, walletId: string): Promise<boolean> {
   const { rows } = await pool.query(
     `select id, signature, created_at
@@ -181,7 +193,10 @@ async function sweepUsdc(
      booked from all of them, so sweeping only the ATA strands funds in any other
      account for good - and a skipped result writes no row, so it stays invisible. */
   const amount = await getSplAmount(address, USDC_MINT.toBase58());
-  if (amount === 0n) return { address, asset: 'USDC', status: 'skipped', reason: 'zero' };
+  if (amount === 0n) {
+    if (!dryRun) await skip(address, destination, 'zero_balance');
+    return { address, asset: 'USDC', status: 'skipped', reason: 'zero' };
+  }
 
   if (!dryRun) await ensureFloat(owner, c, walletId);
   return submitPrivy(address, walletId, 'USDC', amount, destination, dryRun);
@@ -229,13 +244,20 @@ async function sweepAddress(
       'select pg_try_advisory_lock(hashtext($1)) as ok',
       [address],
     );
-    if (!lock[0].ok) return [{ address, asset: '-', status: 'locked' }];
+    if (!lock[0].ok) {
+      await skip(address, destination.toBase58(), 'address_locked');
+      return [{ address, asset: '-', status: 'locked' }];
+    }
 
     if (await inFlight(address, walletId)) {
+      await skip(address, destination.toBase58(), 'already_in_flight');
       return [{ address, asset: '-', status: 'already_in_flight' }];
     }
 
-    if (!walletId) return [{ address, asset: '-', status: 'no_wallet' }];
+    if (!walletId) {
+      await skip(address, destination.toBase58(), 'no_wallet');
+      return [{ address, asset: '-', status: 'no_wallet' }];
+    }
 
     const owner = new PublicKey(address);
     const dest = destination.toBase58();
@@ -279,7 +301,11 @@ export async function runSweep(opts: { dryRun: boolean; limit: number }) {
     `select privy_address as deposit_address, privy_wallet_id, id
        from users
       where privy_address is not null and privy_wallet_id is not null
-      order by last_swept_at nulls first
+      order by exists (
+                 select 1 from deposits d
+                  where d.user_id = id and d.status = 'unswept' and d.released_at is null
+               ) desc,
+               last_swept_at nulls first
       limit $1`,
     [Math.min(opts.limit, 200)],
   );
