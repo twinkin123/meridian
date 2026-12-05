@@ -184,5 +184,7 @@ wallet.get('/bal', requireUser, async (req, res) => {
   );
   const g = (c: string) => Number(rows.find((r) => r.code === c)?.balance ?? 0) / 1e6;
   res.set('cache-control', 'no-store');
-  res.json({ a: g('2000'), h: g('2050'), f: g('2060'), s: g('2070') });
+  /* 2060 is the escrow the pending vesting sits in; it is not added separately. */
+  const pend = await one<{ p: string }>(select coalesce(sum(amount),0)::text p from vesting where user_id=$1 and released_at is null, [req.userId!]);
+  res.json({ a: g('2000'), h: g('2050'), p: Number(pend?.p ?? 0) / 1e6, s: g('2070') });
 });
