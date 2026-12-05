@@ -6,10 +6,24 @@
   var vids = Array.prototype.slice.call(stage.querySelectorAll('video'));
   if (!vids.length) return;
 
+  /* load the hero video only when the stage is actually shown (it is display:none on phones) */
+  function shown() { return getComputedStyle(stage).display !== 'none'; }
+  function attach() {
+    if (!shown()) return false;
+    vids.forEach(function (v) {
+      var src = v.getAttribute('data-src');
+      if (src && !v.getAttribute('src')) { v.setAttribute('preload', 'auto'); v.src = src; }
+    });
+    return true;
+  }
+  if (!attach()) {
+    addEventListener('resize', function onR() { if (attach()) { removeEventListener('resize', onR); play(current()); } });
+  }
+
   function current() { return stage.querySelector('video.is-active') || vids[0]; }
 
   function play(v) {
-    if (!v || !v.paused) return;
+    if (!v || !v.paused || !v.getAttribute('src')) return;
     var p = v.play();
     if (p && p.catch) p.catch(function () {});
   }
@@ -22,7 +36,7 @@
     v.setAttribute('playsinline', '');
     v.setAttribute('webkit-playsinline', '');
     v.loop = true;
-    v.setAttribute('preload', vids[0] === v ? 'auto' : 'metadata');
+    if (v.getAttribute('src')) v.setAttribute('preload', vids[0] === v ? 'auto' : 'metadata');
     ['loadeddata', 'canplay'].forEach(function (e) {
       v.addEventListener(e, function () { if (v.classList.contains('is-active')) play(v); });
     });

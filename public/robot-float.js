@@ -6,7 +6,7 @@
   var img = document.createElement('img');
   img.alt = '';
   img.decoding = 'async';
-  img.src = '/img/robot.webp';
+  img.src = '/img/robot.webp?v=2';
   img.onerror = function () { img.onerror = null; img.src = '/img/robot.png'; };
   d.appendChild(img);
   document.body.appendChild(d);
