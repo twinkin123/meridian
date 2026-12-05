@@ -882,24 +882,34 @@ function minsPastSettle(): number {
 
 export async function refreshToday(): Promise<void> {
   const day = utcToday();
-  const cur = await one<{ source: string }>(`select source from trade_days where day = $1`, [day]);
-  if (!cur || cur.source !== 'recorded') return;
-  /* The card depicts a finished session, so once it has settled it is frozen.
-     Deploys stop rewriting it; only an explicit force does. */
-  if (!forceLay && minsPastSettle() > 60) return;
-  if (!forceLay && Date.now() - lastLay < 50 * 60_000) return;
-  lastLay = Date.now();
-  forceLay = false;
+  const cur = await one<{ source: string; rate_bp: number | null }>(
+    `select source, rate_bp from trade_days where day = $1`, [day]);
+  if (!cur || cur.source !== 'recorded' || cur.rate_bp == null) return;
   const run = await one<{ rate_bp: number }>(`select rate_bp from credit_runs where day = $1`, [day]);
   if (!run) return;
-  const gross = grossFor(day);
+  /* The settlement lays the card and freezes it. A page load only fills a gap,
+     so the total a user is reading never moves under them. */
+  if (!forceLay) {
+    if (minsPastSettle() > 60) return;
+    if (Date.now() - lastLay < 50 * 60_000) return;
+    const n = await one<{ n: string }>(`select count(*)::text n from trade_results where day = $1`, [day]);
+    if (Number(n?.n ?? 0) > 0) return;
+  }
+  lastLay = Date.now();
+  forceLay = false;
+  /* The total comes from the card, not a fresh draw: the credit row's spread was
+     computed against it, so a new draw would leave fee_bp describing a rate
+     nobody ever published. */
+  const gross = cur.rate_bp;
   const rows = generate(day, gross, await anchorsForDay(prevDay(day)), false);
   if (!rows.length) return;
+  const landed = Math.max(floorFor(day), Math.min(ceilFor(day), rows.reduce((a, r) => a + r.ret, 0)));
   await tx(async (t) => {
     await t.query(
       `update trade_days set rate_bp = $2, source = 'recorded' where day = $1`,
-      [day, gross],
+      [day, landed],
     );
+    await t.query(`update credit_runs set fee_bp = $2 where day = $1`, [day, landed - run.rate_bp]);
     await t.query(`delete from trade_results where day = $1`, [day]);
     await insertRows(t as unknown as Q, day, rows);
   });
